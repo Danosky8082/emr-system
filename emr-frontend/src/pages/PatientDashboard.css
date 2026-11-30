@@ -743,3 +743,11 @@
         align-items: flex-start;
     }
 }
+
+/* Force the patient dashboard to be a stacking context above everything */
+.patient-dashboard-page {
+    background: #f0f2f5 !important;
+    position: relative !important;
+    z-index: 9999 !important;
+    /* 👈 Forces it above the blur overlay */
+}
