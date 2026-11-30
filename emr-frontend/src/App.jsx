@@ -89,7 +89,8 @@ const AppContent = () => {
     location.pathname.includes('/platform/login') ||
     location.pathname.includes('/register-hospital');
     location.pathname.includes('/patient-dashboard') || 
-    location.pathname.includes('/patient-wallet'); 
+    location.pathname.includes('/patient-wallet') || 
+    location.pathname.includes('/patient-change-credentials');
 
   return (
     <div

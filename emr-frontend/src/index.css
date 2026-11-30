@@ -49,6 +49,27 @@ html,
     pointer-events: none;
 }
 
+
+/* ============================================================
+   CLEAN CONTAINER (Patient Portal & Login Pages)
+   ============================================================ */
+.clean-container {
+    background: #f0f2f5 !important;
+    background-image: none !important;
+    min-height: 100vh;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+/* ✅ KILL THE BLUR OVERLAY COMPLETELY */
+.clean-container::before {
+    display: none !important;
+    content: none !important;
+    background: none !important;
+}
+
 /* ============================================================
    AUTH CONTAINER (Login Pages - Clean & Crisp)
    ============================================================ */

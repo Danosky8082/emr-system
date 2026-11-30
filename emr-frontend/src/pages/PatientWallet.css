@@ -360,3 +360,12 @@
         flex-wrap: wrap;
     }
 }
+
+/* Force the page to sit above any global overlays */
+.patient-dashboard-page,
+.patient-wallet-page {
+    background: #f0f2f5 !important;
+    position: relative !important;
+    z-index: 9999 !important;
+    isolation: isolate;
+}
