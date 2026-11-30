@@ -12,6 +12,7 @@ const helmet = require('helmet');
 const cors = require('cors');
 const cron = require('node-cron');
 const multer = require('multer');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } }); 
  
 const path = require('path');
 const fs = require('fs');
@@ -14019,6 +14020,38 @@ app.post(
     } catch (error) {
       console.error('Bulk import error:', error);
       res.status(500).json({ error: error.message });
+    }
+  }
+);
+
+// PATCH /api/platform/hospitals/:id/logo
+router.patch(
+  '/hospitals/:id/logo',
+  authenticatePlatform,
+  requirePlatformAdmin,
+  upload.single('logo'),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+
+      // 1. Upload to your storage (Cloudinary)
+      // Adjust this based on your actual storage.js implementation
+      const uploadResult = await storage.uploadFile(
+        req.file.buffer, 
+        `hospital-logos/${id}-${Date.now()}.png`
+      );
+
+      // 2. Save URL to the Hospital record
+      const hospital = await prisma.hospital.update({
+        where: { id },
+        data: { logoUrl: uploadResult.url }
+      });
+
+      res.json({ success: true, logoUrl: hospital.logoUrl });
+    } catch (error) {
+      console.error('Logo upload error:', error);
+      res.status(500).json({ error: 'Failed to upload logo' });
     }
   }
 );

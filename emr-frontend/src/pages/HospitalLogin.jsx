@@ -66,7 +66,7 @@ const HospitalLogin = () => {
         );
       }
 
-            login(token, staff);
+      login(token, staff);
 
       // Remember this hospital for the next visit (30 days)
       try {
@@ -148,21 +148,29 @@ const HospitalLogin = () => {
           borderTop: `4px solid ${hospital.primaryColor || '#0f3460'}`,
         }}
       >
-        <div className="login-header">
+        {/* ═══════════════════════════════════════════════
+            UPDATED HEADER — 90px logo, centered, with
+            onError fallback to /logo.png
+            ═══════════════════════════════════════════════ */}
+        <div className="login-header" style={{ textAlign: 'center' }}>
           <img
-            src={hospital.logoUrl || '/logo.png'}
-            alt={hospital.name}
-            style={{ maxWidth: '96px', height: '96px', objectFit: 'contain', marginBottom: '12px' }}
+            src={hospital?.logoUrl || '/logo.png'}
+            alt={hospital?.name || 'NexGen EMR'}
+            style={{
+              height: '90px',
+              width: '90px',
+              objectFit: 'contain',
+              margin: '0 auto 16px',
+              display: 'block',
+            }}
+            onError={(e) => { e.target.src = '/logo.png'; }} // Fallback if Cloudinary fails
           />
-          <h1 style={{ color: hospital.primaryColor || '#0f3460', marginTop: 0 }}>
-            {hospital.name}
+          <h1 style={{ margin: 0, color: hospital.primaryColor || '#0f3460' }}>
+            {hospital?.name || 'NexGen EMR'}
           </h1>
-          <p>
-            {hospital.city && hospital.state
-              ? `${hospital.city}, ${hospital.state}`
-              : hospital.country || ''}
+          <p style={{ color: '#6b7280' }}>
+            {hospital?.city ? `${hospital.city} Branch` : 'Electronic Medical Records'}
           </p>
-          <p className="subtitle">Electronic Medical Records System</p>
         </div>
 
         <form onSubmit={handleSubmit}>

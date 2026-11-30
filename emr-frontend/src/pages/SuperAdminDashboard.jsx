@@ -5,11 +5,12 @@
 // blocks a hospital when their trial expires.
 // ============================================================
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { usePlatformAuth } from '../context/PlatformAuthContext';
 import api from '../api/client';
+import Modal from '../components/Modal';
 import './Dashboard.css';
 import { clearAllSessions } from '../utils/clearAllSessions';
 
@@ -345,6 +346,13 @@ const SuperAdminDashboard = () => {
     username: '', email: '', password: '',
     firstName: '', lastName: '', role: 'PlatformSupport',
   });
+
+  // ── NEW: Logo management ──────────────────────────────
+  const [selectedHospital, setSelectedHospital] = useState(null);
+  const [showLogoModal, setShowLogoModal] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const fileInputRef = useRef(null);
+  // ──────────────────────────────────────────────────────
 
   const apiClient = api;
 
@@ -736,6 +744,64 @@ const SuperAdminDashboard = () => {
   };
 
   // ═══════════════════════════════════════════════════════
+  // LOGO UPLOAD (NEW — ported from simpler dashboard)
+  // ═══════════════════════════════════════════════════════
+  const handleLogoUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file || !selectedHospital) return;
+
+    const formData = new FormData();
+    formData.append('logo', file);
+
+    setUploadingLogo(true);
+    const toastId = toast.loading('Uploading logo...');
+
+    try {
+      const res = await apiClient.patch(
+        `/platform/hospitals/${selectedHospital.id}/logo`,
+        formData,
+        { headers: { 'Content-Type': 'multipart/form-data' } }
+      );
+
+      toast.success('Logo updated successfully!', { id: toastId });
+
+      // Update local state so the table reflects the new logo immediately
+      setHospitals((prev) =>
+        prev.map((h) =>
+          h.id === selectedHospital.id ? { ...h, logoUrl: res.data.logoUrl } : h
+        )
+      );
+      setSelectedHospital((prev) => ({ ...prev, logoUrl: res.data.logoUrl }));
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to upload logo', { id: toastId });
+    } finally {
+      setUploadingLogo(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    if (!selectedHospital) return;
+    if (!window.confirm("Remove this hospital's custom logo?")) return;
+
+    try {
+      await apiClient.patch(`/platform/hospitals/${selectedHospital.id}/logo`, {
+        logoUrl: null,
+      });
+      toast.success('Logo removed');
+
+      setHospitals((prev) =>
+        prev.map((h) =>
+          h.id === selectedHospital.id ? { ...h, logoUrl: null } : h
+        )
+      );
+      setSelectedHospital((prev) => ({ ...prev, logoUrl: null }));
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to remove logo');
+    }
+  };
+
+  // ═══════════════════════════════════════════════════════
   // HELPERS
   // ═══════════════════════════════════════════════════════
   const formatDate = (date) => {
@@ -972,6 +1038,7 @@ const SuperAdminDashboard = () => {
             <table>
               <thead>
                 <tr>
+                  <th style={{ minWidth: '60px' }}>Logo</th>
                   <th style={{ minWidth: '180px' }}>Name</th>
                   <th>Slug</th>
                   <th>Code</th>
@@ -994,6 +1061,18 @@ const SuperAdminDashboard = () => {
                       key={h.id}
                       style={isDeleted ? { background: '#fef2f2', opacity: 0.8 } : undefined}
                     >
+                      <td>
+                        <img
+                          src={h.logoUrl || '/logo.png'}
+                          alt="Logo"
+                          style={{
+                            width: '40px', height: '40px', objectFit: 'contain',
+                            borderRadius: '8px', border: '1px solid #e5e7eb',
+                            background: '#f9fafb',
+                          }}
+                          onError={(e) => { e.target.src = '/logo.png'; }}
+                        />
+                      </td>
                       <td>
                         <strong>{h.name}</strong>
                         {h.usernamePrefix && (
@@ -1082,6 +1161,24 @@ const SuperAdminDashboard = () => {
                           >
                             🔑 Credentials
                           </button>
+
+                          {!isDeleted && (
+                            <button
+                              onClick={() => {
+                                setSelectedHospital(h);
+                                setShowLogoModal(true);
+                              }}
+                              title="Change this hospital's custom logo"
+                              style={{
+                                background: '#7c3aed', color: 'white', border: 'none',
+                                padding: '4px 10px', borderRadius: '6px',
+                                fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              🖼️ Logo
+                            </button>
+                          )}
 
                           {!isDeleted && (
                             <button
@@ -1189,7 +1286,7 @@ const SuperAdminDashboard = () => {
                 })}
                 {visibleHospitals.length === 0 && (
                   <tr>
-                    <td colSpan="9" className="text-center">
+                    <td colSpan="10" className="text-center">
                       {showDeleted
                         ? 'No hospitals registered yet.'
                         : 'No active hospitals. Toggle "Show deleted" to see deleted ones.'}
@@ -1506,6 +1603,75 @@ const SuperAdminDashboard = () => {
           </div>
         </div>
       )}
+
+      {/* ═══════════════════════════════════════════════════
+          LOGO UPLOAD MODAL (NEW)
+          ═══════════════════════════════════════════════════ */}
+      <Modal
+        isOpen={showLogoModal}
+        onClose={() => setShowLogoModal(false)}
+        maxWidth="500px"
+      >
+        <div style={{ padding: '20px' }}>
+          <h3 style={{ margin: '0 0 16px 0' }}>🖼️ Update Hospital Logo</h3>
+
+          {selectedHospital && (
+            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+              <p style={{ margin: '0 0 10px 0', color: '#6b7280' }}>
+                {selectedHospital.name}
+              </p>
+
+              <div style={{
+                width: '150px', height: '150px', margin: '0 auto',
+                borderRadius: '16px', border: '2px dashed #d1d5db',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: '#f9fafb', overflow: 'hidden',
+              }}>
+                <img
+                  src={selectedHospital.logoUrl || '/logo.png'}
+                  alt="Preview"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  onError={(e) => { e.target.src = '/logo.png'; }}
+                />
+              </div>
+            </div>
+          )}
+
+          <input
+            type="file"
+            accept="image/*"
+            ref={fileInputRef}
+            onChange={handleLogoUpload}
+            style={{ display: 'none' }}
+          />
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <button
+              className="btn btn-primary"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingLogo}
+              style={{ padding: '12px' }}
+            >
+              {uploadingLogo ? '⏳ Uploading...' : '📁 Select Image'}
+            </button>
+
+            {selectedHospital?.logoUrl && (
+              <button
+                className="btn btn-danger"
+                onClick={handleRemoveLogo}
+                disabled={uploadingLogo}
+                style={{ padding: '12px', background: '#fee2e2', color: '#991b1b' }}
+              >
+                🗑️ Remove Custom Logo
+              </button>
+            )}
+          </div>
+
+          <p style={{ fontSize: '12px', color: '#6b7280', textAlign: 'center', marginTop: '16px' }}>
+            Recommended: Square PNG with transparent background, max 500KB.
+          </p>
+        </div>
+      </Modal>
 
       {/* ═══════════════════════════════════════════════════
           ONBOARDING MODAL (unchanged)
