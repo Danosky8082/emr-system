@@ -749,7 +749,7 @@ const SuperAdminDashboard = () => {
     // ═══════════════════════════════════════════════════════
   // LOGO UPLOAD
   // ═══════════════════════════════════════════════════════
-  const handleLogoUpload = async (e) => {
+    const handleLogoUpload = async (e) => {
     const file = e.target.files[0];
     if (!file || !selectedHospital) return;
 
@@ -760,16 +760,15 @@ const SuperAdminDashboard = () => {
     const toastId = toast.loading('Uploading logo...');
 
     try {
-      // ✅ CHANGED: /platform/hospitals/... to /super-admin/hospitals/...
+      // ✅ CHANGED BACK TO /platform/
       const res = await apiClient.patch(
-        `/super-admin/hospitals/${selectedHospital.id}/logo`,
+        `/platform/hospitals/${selectedHospital.id}/logo`,
         formData,
         { headers: { 'Content-Type': 'multipart/form-data' } }
       );
 
       toast.success('Logo updated successfully!', { id: toastId });
 
-      // Update local state so the table reflects the new logo immediately
       setHospitals((prev) =>
         prev.map((h) =>
           h.id === selectedHospital.id ? { ...h, logoUrl: res.data.logoUrl } : h

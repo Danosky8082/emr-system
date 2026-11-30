@@ -11,6 +11,14 @@ const { createDefaultHospitalData } = require('../hospital-templates');
 const { createDefaultRoleCapabilities } = require('../capability-templates');
 const { sendWelcomeEmail } = require('../services/mailer');
 
+
+const multer = require('multer');
+const storage = require('../storage');
+const upload = multer({ 
+  storage: multer.memoryStorage(), 
+  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+});
+
 // ============================================================
 // JWT SECRET
 // ============================================================
@@ -1025,6 +1033,45 @@ router.post(
         code: 'INTERNAL_ERROR',
         details: err.message,
       });
+    }
+  }
+);
+
+// ============================================================
+// PATCH /api/platform/hospitals/:id/logo
+// ============================================================
+router.patch(
+  '/hospitals/:id/logo',
+  authenticatePlatform,
+  requirePlatformAdmin,
+  upload.single('logo'),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!req.file) {
+        return res.status(400).json({ error: 'No file uploaded' });
+      }
+
+      // ✅ FIX: Pass originalName + mimetype instead of a fake path
+      const originalName = req.file.originalname || `logo-${id}.png`;
+
+      // 1. Upload to Cloudinary using your storage helper
+      const uploadResult = await storage.uploadFile(
+        req.file.buffer, 
+        originalName,
+        req.file.mimetype
+      );
+
+      // 2. Save the Cloudinary URL to the Hospital record
+      const hospital = await prisma.hospital.update({
+        where: { id },
+        data: { logoUrl: uploadResult.url }
+      });
+
+      res.json({ success: true, logoUrl: hospital.logoUrl });
+    } catch (error) {
+      console.error('Logo upload error:', error);
+      res.status(500).json({ error: 'Failed to upload logo' });
     }
   }
 );

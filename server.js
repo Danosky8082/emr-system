@@ -14026,41 +14026,6 @@ app.post(
 
 
 // ============================================================
-// SUPER ADMIN — UPLOAD HOSPITAL LOGO
-// ============================================================
-app.patch(
-  '/api/super-admin/hospitals/:id/logo', // ✅ uses 'app' not 'router'
-  authenticate, 
-  requireSuperAdmin, 
-  upload.single('logo'),
-  async (req, res) => {
-    try {
-      const { id } = req.params;
-      if (!req.file) {
-        return res.status(400).json({ error: 'No image file provided' });
-      }
-
-      // 1. Upload to Cloudinary (using the storage helper from your file)
-      const uploadResult = await storage.uploadFile(
-        req.file.buffer, 
-        `hospital-logos/${id}-${Date.now()}.png`
-      );
-
-      // 2. Save the URL to the Hospital record
-      const hospital = await prisma.hospital.update({
-        where: { id },
-        data: { logoUrl: uploadResult.url }
-      });
-
-      res.json({ success: true, logoUrl: hospital.logoUrl });
-    } catch (error) {
-      console.error('Logo upload error:', error);
-      res.status(500).json({ error: 'Failed to upload logo' });
-    }
-  }
-);
-
-// ============================================================
 // START SERVER
 // ============================================================
 const PORT = process.env.PORT || 3000;
