@@ -746,6 +746,9 @@ const SuperAdminDashboard = () => {
   // ═══════════════════════════════════════════════════════
   // LOGO UPLOAD (NEW — ported from simpler dashboard)
   // ═══════════════════════════════════════════════════════
+    // ═══════════════════════════════════════════════════════
+  // LOGO UPLOAD
+  // ═══════════════════════════════════════════════════════
   const handleLogoUpload = async (e) => {
     const file = e.target.files[0];
     if (!file || !selectedHospital) return;
@@ -757,8 +760,9 @@ const SuperAdminDashboard = () => {
     const toastId = toast.loading('Uploading logo...');
 
     try {
+      // ✅ CHANGED: /platform/hospitals/... to /super-admin/hospitals/...
       const res = await apiClient.patch(
-        `/platform/hospitals/${selectedHospital.id}/logo`,
+        `/super-admin/hospitals/${selectedHospital.id}/logo`,
         formData,
         { headers: { 'Content-Type': 'multipart/form-data' } }
       );
@@ -785,7 +789,8 @@ const SuperAdminDashboard = () => {
     if (!window.confirm("Remove this hospital's custom logo?")) return;
 
     try {
-      await apiClient.patch(`/platform/hospitals/${selectedHospital.id}/logo`, {
+      // ✅ CHANGED: /platform/hospitals/... to /super-admin/hospitals/...
+      await apiClient.patch(`/super-admin/hospitals/${selectedHospital.id}/logo`, {
         logoUrl: null,
       });
       toast.success('Logo removed');

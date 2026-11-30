@@ -14024,11 +14024,12 @@ app.post(
   }
 );
 
+
 // ============================================================
-// HOSPITAL LOGO UPLOAD (Fixed for server.js)
+// SUPER ADMIN — UPLOAD HOSPITAL LOGO
 // ============================================================
 app.patch(
-  '/api/platform/hospitals/:id/logo',
+  '/api/super-admin/hospitals/:id/logo', // ✅ uses 'app' not 'router'
   authenticate, 
   requireSuperAdmin, 
   upload.single('logo'),
@@ -14039,8 +14040,7 @@ app.patch(
         return res.status(400).json({ error: 'No image file provided' });
       }
 
-      // 1. Upload to Cloudinary using your storage helper
-      // Note: Adjust the path/name as needed for your storage setup
+      // 1. Upload to Cloudinary (using the storage helper from your file)
       const uploadResult = await storage.uploadFile(
         req.file.buffer, 
         `hospital-logos/${id}-${Date.now()}.png`
