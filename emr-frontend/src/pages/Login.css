@@ -8,23 +8,22 @@
 
 /* ── Container: dark, focused, centered ───────────────────── */
 .login-screen {
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
+    /* ✅ Changed from fixed to relative so it fits inside auth-container */
+    position: relative !important;
+    min-height: 100vh !important;
+    width: 100% !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
     padding: 24px !important;
     margin: 0 !important;
-    overflow: hidden !important;
-    z-index: 10 !important;
+    background: transparent !important;
+    /* Let auth-container handle bg */
+}
 
-    /* Keep the dark background */
-    background: radial-gradient(ellipse at top, #1a2b4a 0%, #0a1628 60%, #050b14 100%) !important;
+/* Remove the muddy gradient mesh */
+.login-screen::after {
+    display: none !important;
 }
 
 /* Subtle animated gradient mesh */

@@ -19,14 +19,15 @@ html,
     min-height: 100vh;
 }
 
-/* GLOBAL FADED BACKGROUND */
+/* ============================================================
+   APP CONTAINER (Main App - with blurred background)
+   ============================================================ */
 .app-container {
     background-image: url('/background.jpg');
     background-size: cover;
     background-position: center;
     background-attachment: fixed;
     flex: 1;
-    /* ✅ fill #root */
     width: 100%;
     max-width: 100%;
     overflow-x: hidden;
@@ -36,7 +37,6 @@ html,
     box-sizing: border-box;
 }
 
-/* ✅ Critical: the overlay must scroll with the page, not cover it fixed */
 .app-container::before {
     content: '';
     position: absolute;
@@ -49,19 +49,22 @@ html,
     pointer-events: none;
 }
 
-/* Dark blue, semi-transparent overlay to fade the image */
-.app-container::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: rgba(8, 20, 40, 0.75);
-    /* 75% opacity fade */
-    z-index: 0;
-    pointer-events: none;
-    /* ✅ FIX: clicks pass through the overlay */
+/* ============================================================
+   AUTH CONTAINER (Login Pages - Clean & Crisp)
+   ============================================================ */
+.auth-container {
+    background: linear-gradient(135deg, #0a1628 0%, #0f2540 100%);
+    min-height: 100vh;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    box-sizing: border-box;
+}
+
+/* No overlay for auth pages */
+.auth-container::before {
+    display: none;
 }
 
 /* Ensure all content sits above the faded overlay */

@@ -8,6 +8,7 @@ import { TenantProvider, useTenant } from './context/TenantContext';
 import { PlatformAuthProvider } from './context/PlatformAuthContext';
 import PlatformProtectedRoute from './components/PlatformProtectedRoute';
 import PlatformLogin from './pages/PlatformLogin';
+import { useLocation } from 'react-router-dom';
 
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -78,11 +79,20 @@ import ProtectedRoute from './components/ProtectedRoute';
 // APP CONTENT — consumes tenant theme & renders all routes
 // ============================================================
 const AppContent = () => {
-  const { primaryColor, secondaryColor } = useTenant();  // ✅ NEW
+  const { primaryColor, secondaryColor } = useTenant();
+  const location = useLocation();
+
+  // ✅ Check if we are on a login page
+  const isAuthPage =
+    location.pathname.includes('/login') ||
+    location.pathname.includes('/patient-login') ||
+    location.pathname.includes('/platform/login') ||
+    location.pathname.includes('/register-hospital');
 
   return (
     <div
-      className="app-container"
+      // ✅ Use the clean class on auth pages, blurry one on the rest of the app
+      className={isAuthPage ? 'auth-container' : 'app-container'}
       style={{
         '--primary-color': primaryColor || '#00f2fe',
         '--secondary-color': secondaryColor || '#4facfe',
@@ -106,28 +116,24 @@ const AppContent = () => {
         <Route path="/h/:hospitalSlug/login" element={<HospitalLogin />} />
         <Route path="change-password" element={<ChangePassword />} />
 
-        {/* ✅ Standalone / public routes (NOT wrapped in Layout) */}
-        {/* ✅ Platform-only */}
-<Route
-  path="/register-hospital"
-  element={
-    <PlatformProtectedRoute>
-      <RegisterHospital />
-    </PlatformProtectedRoute>
-  }
-/>
-        {/* ✅ Platform login — public, no guard */}
-<Route path="/platform/login" element={<PlatformLogin />} />
+        <Route
+          path="/register-hospital"
+          element={
+            <PlatformProtectedRoute>
+              <RegisterHospital />
+            </PlatformProtectedRoute>
+          }
+        />
+        <Route path="/platform/login" element={<PlatformLogin />} />
 
-{/* ✅ Platform dashboard — requires platform auth */}
-<Route
-  path="/super-admin"
-  element={
-    <PlatformProtectedRoute>
-      <SuperAdminDashboard />
-    </PlatformProtectedRoute>
-  }
-/>
+        <Route
+          path="/super-admin"
+          element={
+            <PlatformProtectedRoute>
+              <SuperAdminDashboard />
+            </PlatformProtectedRoute>
+          }
+        />
 
         {/* ============================================================
             STAFF ROUTES (wrapped in Layout)
@@ -207,8 +213,8 @@ const AppContent = () => {
           <Route path="capabilities" element={<ManageCapabilities />} />
           <Route path="audit-logs" element={<AuditLogs />} />
           <Route path="ledger" element={<Ledger />} />
-          <Route path="analytics" element={<Analytics />} /> 
-          <Route path="staff-activity" element={<StaffActivity />} /> 
+          <Route path="analytics" element={<Analytics />} />
+          <Route path="staff-activity" element={<StaffActivity />} />
           <Route path="system-status" element={<SystemStatus />} />
 
           {/* Patient Profile */}
@@ -218,9 +224,6 @@ const AppContent = () => {
           <Route path="roi-requests" element={<ROIRequests />} />
         </Route>
 
-        {/* ============================================================
-            CATCH-ALL
-            ============================================================ */}
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </div>

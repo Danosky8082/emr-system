@@ -14,7 +14,8 @@
     max-width: 1000px;
     width: 100%;
     background: rgba(255, 255, 255, 0.05);
-    backdrop-filter: blur(20px);
+    /* backdrop-filter: blur(20px); */
+    /* ✅ REMOVED */
     border-radius: 24px;
     overflow: hidden;
     box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
