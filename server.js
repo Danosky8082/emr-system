@@ -14024,25 +14024,29 @@ app.post(
   }
 );
 
-// PATCH /api/platform/hospitals/:id/logo
-router.patch(
-  '/hospitals/:id/logo',
-  authenticatePlatform,
-  requirePlatformAdmin,
+// ============================================================
+// HOSPITAL LOGO UPLOAD (Fixed for server.js)
+// ============================================================
+app.patch(
+  '/api/platform/hospitals/:id/logo',
+  authenticate, 
+  requireSuperAdmin, 
   upload.single('logo'),
   async (req, res) => {
     try {
       const { id } = req.params;
-      if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+      if (!req.file) {
+        return res.status(400).json({ error: 'No image file provided' });
+      }
 
-      // 1. Upload to your storage (Cloudinary)
-      // Adjust this based on your actual storage.js implementation
+      // 1. Upload to Cloudinary using your storage helper
+      // Note: Adjust the path/name as needed for your storage setup
       const uploadResult = await storage.uploadFile(
         req.file.buffer, 
         `hospital-logos/${id}-${Date.now()}.png`
       );
 
-      // 2. Save URL to the Hospital record
+      // 2. Save the URL to the Hospital record
       const hospital = await prisma.hospital.update({
         where: { id },
         data: { logoUrl: uploadResult.url }
