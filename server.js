@@ -2055,9 +2055,136 @@ app.get('/api/patient/billing', authenticatePatient, async (req, res) => {
       where: { patientId },
       orderBy: { createdAt: 'desc' }
     });
-    res.json(bills);
+    
+    // ✅ Count unread billing notifications for this patient
+    const unreadBills = await req.db.notification.count({
+      where: {
+        patientId,
+        type: 'BILLING',
+        isRead: false
+      }
+    });
+
+    res.json({ bills, unreadBills });
   } catch (error) {
     console.error('Get patient billing error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+
+// ============================================================
+// PATIENT PORTAL — PAY BILL FROM WALLET
+// ============================================================
+app.post('/api/patient/billing/pay-wallet', authenticatePatient, async (req, res) => {
+  try {
+    const patientId = req.patient.id;
+    const { billingRecordId } = req.body;
+
+    if (!billingRecordId) {
+      return res.status(400).json({ error: 'billingRecordId is required' });
+    }
+
+    // 1. Fetch the bill and the patient's wallet
+    const bill = await req.db.billingRecord.findUnique({
+      where: { id: billingRecordId, patientId }
+    });
+    if (!bill) return res.status(404).json({ error: 'Bill not found' });
+    if (bill.status === 'Paid') return res.status(400).json({ error: 'Bill is already paid' });
+
+    let wallet = await req.db.patientWallet.findUnique({ where: { patientId } });
+    if (!wallet) return res.status(404).json({ error: 'Wallet not found' });
+
+    if (wallet.balance < bill.balance) {
+      return res.status(400).json({ error: 'Insufficient wallet balance' });
+    }
+
+    // 2. Process the payment (Transaction)
+    const result = await req.db.$transaction(async (tx) => {
+      // Deduct from wallet
+      const updatedWallet = await tx.patientWallet.update({
+        where: { id: wallet.id },
+        data: { 
+          balance: { decrement: bill.balance },
+          lastTransactionAt: new Date()
+        }
+      });
+
+      // Record the transaction
+      await tx.walletTransaction.create({
+        data: {
+          walletId: wallet.id,
+          amount: bill.balance,
+          transactionType: 'Payment',
+          description: `Payment for Invoice ${bill.invoiceNumber}`,
+          createdAt: new Date()
+        }
+      });
+
+      // Mark the bill as paid
+      const updatedBill = await tx.billingRecord.update({
+        where: { id: bill.id },
+        data: {
+          status: 'Paid',
+          paidAmount: bill.totalAmount,
+          balance: 0,
+          paymentMethod: 'Wallet',
+          paymentDate: new Date()
+        }
+      });
+
+      // ✅ TRIGGER NOTIFICATIONS
+      // 1. Notify Patient
+      await tx.notification.create({
+        data: {
+          tenantId: req.tenantId,
+          patientId: patientId,
+          title: '🧾 Bill Cleared',
+          message: `Your payment of ₦${bill.balance.toLocaleString()} for invoice ${bill.invoiceNumber} was successful.`,
+          type: 'BILLING',
+          priority: 'NORMAL',
+          link: '/patient-dashboard?tab=billing'
+        }
+      });
+
+      // 2. Notify Records Dept
+      await tx.notification.create({
+        data: {
+          tenantId: req.tenantId,
+          role: 'Records',
+          title: '✅ Patient Paid via Wallet',
+          message: `Patient ${req.patient.firstName} ${req.patient.lastName} paid ₦${bill.balance.toLocaleString()} from their wallet.`,
+          type: 'BILLING',
+          priority: 'HIGH',
+          link: `/patient-intake`
+        }
+      });
+
+      // 3. Notify Billing Desk
+      await tx.notification.create({
+        data: {
+          tenantId: req.tenantId,
+          role: 'BillingOfficer',
+          title: '💰 Wallet Payment Received',
+          message: `${req.patient.firstName} ${req.patient.lastName} paid invoice ${bill.invoiceNumber} via Wallet.`,
+          type: 'BILLING',
+          priority: 'NORMAL',
+          link: `/billing-officer`
+        }
+      });
+
+      return { updatedWallet, updatedBill };
+    });
+
+    res.json({
+      success: true,
+      message: 'Payment successful',
+      walletBalance: result.updatedWallet.balance,
+      bill: result.updatedBill
+    });
+
+  } catch (error) {
+    console.error('Patient wallet bill payment error:', error);
     res.status(500).json({ error: error.message });
   }
 });

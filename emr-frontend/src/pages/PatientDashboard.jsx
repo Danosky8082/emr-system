@@ -198,30 +198,69 @@ const PatientDashboard = () => {
           </div>
           
           {alerts.slice(0, 3).map(a => (
-            <div key={a.id} style={{ 
-              display: 'flex', 
-              justifyContent: 'space-between', 
-              alignItems: 'center',
-              marginTop: '8px', 
-              padding: '8px 12px',
-              background: 'white',
-              borderRadius: '8px',
-              fontSize: '14px', 
-              color: '#374151',
-              borderLeft: '4px solid #3b82f6'
-            }}>
-              <span>• {a.message}</span>
-              <button 
-                onClick={() => handleDismissAlert(a.id)}
-                style={{ 
-                  background: '#f3f4f6', border: 'none', borderRadius: '4px', 
-                  padding: '4px 10px', cursor: 'pointer', fontSize: '12px', color: '#6b7280'
-                }}
-              >
-                Dismiss
-              </button>
-            </div>
-          ))}
+  <div key={a.id} style={{ 
+    display: 'flex', 
+    justifyContent: 'space-between', 
+    alignItems: 'center',
+    marginTop: '8px', 
+    padding: '8px 12px',
+    background: 'white',
+    borderRadius: '8px',
+    fontSize: '14px', 
+    color: '#374151',
+    borderLeft: '4px solid #3b82f6',
+    transition: 'all 0.2s'
+  }}>
+    {/* ✅ Clickable Message */}
+    <span 
+      onClick={() => {
+        // Handle navigation to specific tabs if the link exists
+        if (a.link) {
+          if (a.link.includes('tab=billing')) {
+            setActiveTab('billing');
+          } else if (a.link.includes('tab=wallet')) {
+            setActiveTab('wallet');
+          } else if (a.link.includes('tab=appointments')) {
+            setActiveTab('appointments');
+          } else if (a.link.includes('tab=prescriptions')) {
+            setActiveTab('prescriptions');
+          } else if (a.link.includes('tab=lab-results')) {
+            setActiveTab('lab-results');
+          } else {
+            // Fallback: If the link is an external URL or full path
+            window.location.href = a.link;
+          }
+        }
+      }}
+      style={{ 
+        cursor: a.link ? 'pointer' : 'default',
+        textDecoration: a.link ? 'underline' : 'none',
+        flex: 1, 
+        marginRight: '12px'
+      }}
+      title={a.link ? 'Click to view details' : ''}
+    >
+      • {a.message}
+    </span>
+    
+    {/* ✅ Dismiss Button */}
+    <button 
+      onClick={() => handleDismissAlert(a.id)}
+      style={{ 
+        background: '#f3f4f6', 
+        border: 'none', 
+        borderRadius: '4px', 
+        padding: '4px 10px', 
+        cursor: 'pointer', 
+        fontSize: '12px', 
+        color: '#6b7280',
+        whiteSpace: 'nowrap'
+      }}
+    >
+      Dismiss
+    </button>
+  </div>
+))}
           
           {alerts.length > 3 && (
             <div style={{ marginTop: '8px', fontSize: '13px', color: '#6b7280', textAlign: 'center' }}>
