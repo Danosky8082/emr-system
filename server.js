@@ -5415,9 +5415,6 @@ app.get('/api/billing/pending', authenticate, authorize('Admin', 'BillingOfficer
   }
 });
 
-// ============================================================
-// BILLING PROCESS PAYMENT
-// ============================================================
 app.post('/api/billing/process-payment', authenticate, authorize('Admin', 'BillingOfficer', 'Accountant'), async (req, res) => {
   try {
     const { billingRecordId, paymentMethod, amount, paymentReference, notes } = req.body;
@@ -5506,7 +5503,20 @@ app.post('/api/billing/process-payment', authenticate, authorize('Admin', 'Billi
       include: { Patient: true, PatientJourney: true }
     });
 
-        // NOTE: We do NOT auto-advance the journey here. The Records officer
+    // ✅ TRIGGER NOTIFICATION FOR RECORDS when bill is cleared
+    if (updatedBill.status === 'Paid' || updatedBill.balance === 0) {
+      await createNotification(req.db, {
+        tenantId: req.tenantId,
+        role: 'Records',
+        title: '✅ Payment Cleared',
+        message: `Payment for ${updatedBill.Patient?.firstName || ''} ${updatedBill.Patient?.lastName || ''} (${updatedBill.Patient?.hospitalId || 'N/A'}) has been cleared. Ready for card printing.`,
+        type: 'BILLING',
+        priority: 'HIGH',
+        link: `/patient-intake`
+      });
+    }
+
+    // NOTE: We do NOT auto-advance the journey here. The Records officer
     // must explicitly advance the journey after verifying the bill is Paid.
     const autoAdvanced = false;
 
@@ -7755,27 +7765,27 @@ app.patch(
       //      (Registration + Card + Consultation) instead of getting
       //      regenerated with just a single Consultation item.
       await req.db.billingRecord.update({
-        where: { id: journey.billingRecordId },
-        data: {
-          status: 'Pending',
-          paidAmount: 0,
-          balance: bill.totalAmount,
-          items: resetItems,
-          paymentMethod: null,
-          paymentDate: null,
-          isWalletPayment: false,
-          walletTransactionId: null,
-          walletAmountPaid: null,
-          cashAmountPaid: null,
-          paymentReference: null,
-          processedBy: null,
-          processedAt: null,
-          receiptGenerated: false,
-          receiptGeneratedAt: null,
-          receiptNumber: null,
-          updatedAt: new Date()
-        }
-      });
+  where: { id: journey.billingRecordId },
+  data: {
+    status: 'Cancelled',  // ✅ Changed from 'Pending'
+    paidAmount: 0,
+    balance: bill.totalAmount,
+    items: resetItems.map(i => ({ ...i, status: 'Cancelled' })),
+    paymentMethod: null,
+    paymentDate: null,
+    isWalletPayment: false,
+    walletTransactionId: null,
+    walletAmountPaid: null,
+    cashAmountPaid: null,
+    paymentReference: null,
+    processedBy: null,
+    processedAt: null,
+    receiptGenerated: false,
+    receiptGeneratedAt: null,
+    receiptNumber: null,
+    updatedAt: new Date()
+  }
+});
     }
 
     // ── 6) Reverse the journey itself ──

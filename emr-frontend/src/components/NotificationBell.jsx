@@ -2,17 +2,32 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import toast from 'react-hot-toast';
+import { playNotificationSound } from '../utils/notificationSound';
 
 const NotificationBell = () => {
   const [notifications, setNotifications] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
+  const prevIdsRef = useRef(new Set());
 
   const fetchNotifications = async () => {
     try {
       const res = await api.get('/notifications?unreadOnly=true');
-      setNotifications(res.data);
+      const newNotifications = res.data; // ✅ Define it
+
+      // ✅ Play sound if there are NEW notifications (after first fetch)
+      const newIds = new Set(newNotifications.map(n => n.id));
+      const hasNewNotification = newNotifications.some(
+        n => !prevIdsRef.current.has(n.id)
+      );
+
+      if (hasNewNotification && prevIdsRef.current.size > 0) {
+        playNotificationSound();
+      }
+
+      prevIdsRef.current = newIds;
+      setNotifications(newNotifications);
     } catch (error) {
       console.error('Failed to load notifications');
     }
@@ -40,6 +55,7 @@ const NotificationBell = () => {
     try {
       await api.patch(`/notifications/${id}/read`);
       setNotifications(prev => prev.filter(n => n.id !== id));
+      prevIdsRef.current.delete(id);
       if (link) navigate(link);
       setIsOpen(false);
     } catch (error) {
@@ -51,10 +67,10 @@ const NotificationBell = () => {
 
   return (
     <div className="notification-wrapper" ref={dropdownRef} style={{ position: 'relative' }}>
-      {/* BELL ICON */}
-      <button 
+      <button
         onClick={() => setIsOpen(!isOpen)}
         style={{ background: 'none', border: 'none', color: 'white', fontSize: '20px', cursor: 'pointer', position: 'relative' }}
+        aria-label="Notifications"
       >
         🔔
         {unreadCount > 0 && (
@@ -69,7 +85,6 @@ const NotificationBell = () => {
         )}
       </button>
 
-      {/* DROPDOWN */}
       {isOpen && (
         <div style={{
           position: 'absolute', top: '100%', right: 0, width: '350px',
@@ -88,13 +103,15 @@ const NotificationBell = () => {
               </div>
             ) : (
               notifications.map(n => (
-                <div 
-                  key={n.id} 
+                <div
+                  key={n.id}
                   onClick={() => handleRead(n.id, n.link)}
                   style={{
                     padding: '12px 16px', borderBottom: '1px solid #f3f4f6', cursor: 'pointer',
                     background: n.priority === 'URGENT' ? '#fef2f2' : 'white',
-                    borderLeft: n.priority === 'URGENT' ? '4px solid #ef4444' : n.priority === 'HIGH' ? '4px solid #f59e0b' : '4px solid #3b82f6'
+                    borderLeft: n.priority === 'URGENT' ? '4px solid #ef4444'
+                      : n.priority === 'HIGH' ? '4px solid #f59e0b'
+                      : '4px solid #3b82f6'
                   }}
                 >
                   <div style={{ fontWeight: '600', fontSize: '14px', color: '#1a1a2e', marginBottom: '4px' }}>
