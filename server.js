@@ -315,6 +315,31 @@ async function generateUsername(slug, tenantId, tx = prisma) {
 
 
 // ============================================================
+// NOTIFICATION HELPER
+// ============================================================
+async function createNotification(db, data) {
+  try {
+    return await db.notification.create({
+      data: {
+        tenantId: data.tenantId,
+        staffId: data.staffId || null,
+        role: data.role || null,
+        patientId: data.patientId || null,
+        title: data.title,
+        message: data.message,
+        type: data.type,
+        priority: data.priority || 'NORMAL',
+        link: data.link || null,
+      }
+    });
+  } catch (error) {
+    console.error('❌ Failed to create notification:', error);
+    // We don't throw the error so it doesn't break the main flow
+  }
+}
+
+
+// ============================================================
 // AUTHENTICATE MIDDLEWARE
 // ============================================================
 async function authenticate(req, res, next) {
@@ -2624,13 +2649,24 @@ app.post('/api/patients', authenticate, authorize('Admin', 'Records', 'ITAdmin')
       }
     });
 
-    await req.db.auditLog.create({
+        await req.db.auditLog.create({
       data: {
         staffId: req.user.id,
         action: 'CREATE_PATIENT',
         module: 'Patient',
         details: `Created patient ${firstName} ${lastName} (${patient.hospitalId}) with auto-billing`
       }
+    });
+
+    // ✅ TRIGGER NOTIFICATION FOR BILLING OFFICER
+    await createNotification(req.db, {
+      tenantId: req.tenantId,
+      role: 'BillingOfficer',
+      title: '💰 New Patient Bill',
+      message: `New bill of ₦${totalAmount.toLocaleString()} generated for ${firstName} ${lastName}.`,
+      type: 'BILLING',
+      priority: 'NORMAL',
+      link: `/billing-officer`
     });
 
     res.status(201).json({ ...patient, billingRecord, journey });
@@ -7389,7 +7425,7 @@ app.patch('/api/patient-journeys/:id/status', authenticate, authorize('Admin', '
       }
     }
 
-    await req.db.auditLog.create({
+        await req.db.auditLog.create({
       data: {
         staffId: req.user.id,
         action: 'UPDATE_INTAKE_STATUS',
@@ -7397,6 +7433,20 @@ app.patch('/api/patient-journeys/:id/status', authenticate, authorize('Admin', '
         details: `Patient ${journey.Patient?.hospitalId} moved to ${status}`
       }
     });
+
+    // ✅ TRIGGER NOTIFICATION FOR BILLING OFFICER
+    if (status === 'PENDING_BILLING') {
+      await createNotification(req.db, {
+        tenantId: req.tenantId,
+        role: 'BillingOfficer',
+        title: '💰 New Bill Pending',
+        message: `${journey.Patient?.firstName} ${journey.Patient?.lastName} (${journey.Patient?.hospitalId}) has been sent to billing for ${journey.Clinic?.name || journey.Ward?.name || 'Consultation'}.`,
+        type: 'BILLING',
+        priority: 'HIGH',
+        link: `/billing-officer`
+      });
+    }
+
     res.json({
       ...journey,
       patient: journey.Patient,
