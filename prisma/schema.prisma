@@ -7,21 +7,20 @@ datasource db {
 }
 
 model PlatformUser {
-  id        String   @id @default(cuid())
-  username  String   @unique
-  email     String   @unique
+  id        String    @id @default(cuid())
+  username  String    @unique
+  email     String    @unique
   password  String
   firstName String
   lastName  String
-  role      String   @default("PlatformAdmin")
-  isActive  Boolean  @default(true)
+  role      String    @default("PlatformAdmin")
+  isActive  Boolean   @default(true)
   lastLogin DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
   @@map("platform_users")
 }
-
 
 model Hospital {
   id                    String                     @id @default(cuid())
@@ -107,62 +106,63 @@ model Hospital {
   PerformanceReview     performance_reviews[]
   StaffLeaveEntitlement staff_leave_entitlements[]
   StaffTraining         staff_trainings[]
+  Notification          Notification[]
 
   // ── Soft delete (added for platform delete safety) ──
-  deletedAt             DateTime?
-  deletedBy             String?
-  deleteReason          String?
+  deletedAt    DateTime?
+  deletedBy    String?
+  deleteReason String?
 
   // ── Staff ID template (added for short-number login) ──
-  StaffIdTemplate       StaffIdTemplate?
-  Training              trainings[]
+  StaffIdTemplate StaffIdTemplate?
+  Training        trainings[]
 }
 
 model StaffIdTemplate {
-  id                String   @id @default(cuid())
-  tenantId          String   @unique
+  id       String @id @default(cuid())
+  tenantId String @unique
 
-  displayFormat     String   @default("{PREFIX}/{DEPT}/{SEQ}")
-  loginKeyFormat    String   @default("{SEQ}")
-  sequencePadding   Int      @default(4)
-  sequenceStrategy  String   @default("RANDOM")   // "RANDOM" | "SEQUENTIAL"
-  lastSequence      Int      @default(0)
-  lastSequenceYear  Int?
-  departments       String[] @default([])
-  exampleId         String?
+  displayFormat    String   @default("{PREFIX}/{DEPT}/{SEQ}")
+  loginKeyFormat   String   @default("{SEQ}")
+  sequencePadding  Int      @default(4)
+  sequenceStrategy String   @default("RANDOM") // "RANDOM" | "SEQUENTIAL"
+  lastSequence     Int      @default(0)
+  lastSequenceYear Int?
+  departments      String[] @default([])
+  exampleId        String?
 
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  Hospital          Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Hospital Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
 }
 
 model HospitalSettings {
-  id                  String   @id @default(cuid())
-  tenantId            String   @unique
-  hospitalId          String   @unique
-  registrationFee     Float    @default(2000)
-  cardFee             Float    @default(1000)
-  consultationFee     Float    @default(5000)
-  nhisMultiplier      Float    @default(0.1)
-  retainerMultiplier  Float    @default(2.0)
-  autoArchiveHours    Int      @default(24)
-  appointmentDuration Int      @default(30)
-  enablePatientPortal Boolean  @default(true)
-  enableKioskMode     Boolean  @default(true)
-  smsEnabled          Boolean  @default(false)
-  emailEnabled        Boolean  @default(false)
-  smsSenderId         String?
-  emailSenderName     String?
-  currency            String   @default("NGN")
-  currencySymbol      String   @default("₦")
-  timezone            String   @default("Africa/Lagos")
-  dateFormat          String   @default("DD/MM/YYYY")
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
-  Hospital            Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  id                             String   @id @default(cuid())
+  tenantId                       String   @unique
+  hospitalId                     String   @unique
+  registrationFee                Float    @default(2000)
+  cardFee                        Float    @default(1000)
+  consultationFee                Float    @default(5000)
+  nhisMultiplier                 Float    @default(0.1)
+  retainerMultiplier             Float    @default(2.0)
+  autoArchiveHours               Int      @default(24)
+  appointmentDuration            Int      @default(30)
+  enablePatientPortal            Boolean  @default(true)
+  enableKioskMode                Boolean  @default(true)
+  smsEnabled                     Boolean  @default(false)
+  emailEnabled                   Boolean  @default(false)
+  smsSenderId                    String?
+  emailSenderName                String?
+  currency                       String   @default("NGN")
+  currencySymbol                 String   @default("₦")
+  timezone                       String   @default("Africa/Lagos")
+  dateFormat                     String   @default("DD/MM/YYYY")
+  createdAt                      DateTime @default(now())
+  updatedAt                      DateTime @updatedAt
+  Hospital                       Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
   autoAdvanceBillingAfterMinutes Int?
 }
 
@@ -271,14 +271,14 @@ model AppointmentReminder {
 
 model AuditLog {
   id        String   @id @default(cuid())
-  staffId   String?                                       // ← was String
+  staffId   String? // ← was String
   action    String
   module    String
   details   String?
   ipAddress String?
   createdAt DateTime @default(now())
   tenantId  String
-  Staff     Staff?   @relation(fields: [staffId], references: [id])   // ← was Staff
+  Staff     Staff?   @relation(fields: [staffId], references: [id]) // ← was Staff
   Hospital  Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
@@ -762,6 +762,7 @@ model Patient {
   immunizations         immunizations[]
   optometry_records     optometry_records[]
   patient_notifications patient_notifications[]
+  Notification          Notification[]
 
   @@unique([tenantId, hospitalId])
   @@unique([tenantId, email])
@@ -1230,7 +1231,7 @@ model Staff {
   password                                                   String
   isActive                                                   Boolean                    @default(true)
   isSuperAdmin                                               Boolean                    @default(false)
-  seniorityLevel                                             String   @default("STAFF") 
+  seniorityLevel                                             String                     @default("STAFF")
   manager_id                                                 String?
   dateOfBirth                                                DateTime?
   gender                                                     String?
@@ -1297,6 +1298,7 @@ model Staff {
   performance_reviews_performance_reviews_staff_idToStaff    performance_reviews[]      @relation("performance_reviews_staff_idToStaff")
   staff_leave_entitlements                                   staff_leave_entitlements[]
   staff_trainings                                            staff_trainings[]
+  Notification                                               Notification[]
 
   // ── Staff ID system (added for short-number login) ──
   employeeIdKey      String?
@@ -1714,4 +1716,28 @@ model trainings {
   Hospital             Hospital          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
+}
+
+model Notification {
+  id        String  @id @default(cuid())
+  tenantId  String
+  staffId   String? // If null, it's a broadcast to a specific role
+  patientId String? // If null, it's for staff
+  role      String? // Target role: 'Doctor', 'Nurse', 'Pharmacist', 'Patient'
+
+  title    String
+  message  String
+  type     String // 'APPOINTMENT', 'LAB_RESULT', 'PHARMACY_REQUEST', 'EMERGENCY'
+  priority String @default("NORMAL") // 'NORMAL', 'HIGH', 'URGENT'
+
+  link   String? // e.g., "/patients/123?tab=lab-results"
+  isRead Boolean   @default(false)
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  Tenant  Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Staff   Staff?   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  Patient Patient? @relation(fields: [patientId], references: [id], onDelete: Cascade)
 }

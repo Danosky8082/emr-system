@@ -558,6 +558,70 @@ async function authenticatePatient(req, res, next) {
   }
 }
 
+// ============================================================
+// NOTIFICATIONS API (Universal for all Staff & Patients)
+// ============================================================
+
+// ✅ 1. Fetch unread notifications for the logged-in staff member
+app.get('/api/notifications', authenticate, async (req, res) => {
+  try {
+    const { role, id: staffId } = req.user;
+    const { unreadOnly } = req.query;
+
+    const where = {
+      tenantId: req.tenantId,
+      OR: [
+        { staffId: staffId },           // Direct alerts to this specific user
+        { role: role, staffId: null }   // Broadcasts to this role (e.g. all Pharmacists)
+      ]
+    };
+
+    if (unreadOnly === 'true') where.isRead = false;
+
+    const notifications = await req.db.notification.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 50
+    });
+
+    res.json(notifications);
+  } catch (error) {
+    console.error('Fetch notifications error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ✅ 2. Mark a specific notification as read
+app.patch('/api/notifications/:id/read', authenticate, async (req, res) => {
+  try {
+    await req.db.notification.update({
+      where: { 
+        id: req.params.id, 
+        tenantId: req.tenantId 
+      },
+      data: { isRead: true, readAt: new Date() }
+    });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ✅ 3. HELPER: Call this inside other routes to trigger alerts!
+async function createNotification(tx, data) {
+  return await tx.notification.create({
+    data: {
+      tenantId: data.tenantId,
+      staffId: data.staffId || null,
+      role: data.role || null,
+      title: data.title,
+      message: data.message,
+      type: data.type,
+      priority: data.priority || 'NORMAL',
+      link: data.link || null
+    }
+  });
+}
 
 
 // ============================================================
@@ -4011,6 +4075,18 @@ app.post('/api/appointments', authenticate, async (req, res) => {
         details: `Created appointment for patient ${patient.hospitalId} with ${staff.firstName} ${staff.lastName}`
       }
     });
+    
+    // ✅ NOTIFY THE DOCTOR (ADD THIS BLOCK)
+    await createNotification(req.db, {
+      tenantId: req.tenantId,
+      staffId: staffId,
+      title: '📅 New Appointment Booked',
+      message: `${patient.firstName} ${patient.lastName} booked an appointment for ${new Date(dateTime).toLocaleString()}`,
+      type: 'APPOINTMENT',
+      priority: 'HIGH',
+      link: `/appointments`
+    });
+
     res.status(201).json({ ...appointment, patient: appointment.Patient, staff: appointment.Staff });
   } catch (error) {
     console.error('Create appointment error:', error);
@@ -4555,31 +4631,6 @@ app.delete('/api/clinical-notes/:id', authenticate, async (req, res) => {
   }
 });
 
-// ============================================================
-// PRESCRIPTIONS
-// ============================================================
-app.get('/api/prescriptions', authenticate, async (req, res) => {
-  try {
-    const prescriptions = await req.db.prescription.findMany({
-      include: {
-        Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } },
-        Staff_Prescription_prescribingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } },
-        Staff_Prescription_dispensingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-    res.json(prescriptions.map(p => ({
-      ...p,
-      patient: p.Patient,
-      prescribedBy: p.Staff_Prescription_prescribingStaffIdToStaff,
-      dispensedBy: p.Staff_Prescription_dispensingStaffIdToStaff
-    })));
-  } catch (error) {
-    console.error('Get all prescriptions error:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
 app.post('/api/prescriptions', authenticate, authorize('Doctor', 'Nurse', 'Obstetrician', 'Midwife', 'Admin'), async (req, res) => {
   try {
     const { patientId, medication, dosage, frequency, duration, instructions } = req.body;
@@ -4589,10 +4640,6 @@ app.post('/api/prescriptions', authenticate, authorize('Doctor', 'Nurse', 'Obste
 
     // ============================================================
     // ✅ IDEMPOTENCY GUARD
-    // Prevents double-click / double-tap from creating two identical
-    // prescriptions in quick succession. Rejects if the SAME staff
-    // member prescribed the SAME medication at the SAME dosage and
-    // frequency for the SAME patient within the last 60 seconds.
     // ============================================================
     const sixtySecondsAgo = new Date(Date.now() - 60 * 1000);
     const duplicate = await req.db.prescription.findFirst({
@@ -4612,6 +4659,9 @@ app.post('/api/prescriptions', authenticate, authorize('Doctor', 'Nurse', 'Obste
         duplicateId: duplicate.id,
       });
     }
+
+    // ✅ FETCH PATIENT so we can use their name in the notification
+    const patient = await req.db.patient.findUnique({ where: { id: patientId } });
 
     const prescription = await req.db.prescription.create({
       data: {
@@ -4637,238 +4687,21 @@ app.post('/api/prescriptions', authenticate, authorize('Doctor', 'Nurse', 'Obste
         details: `Created prescription for ${medication} for patient ${formattedPrescription.patient?.hospitalId}`
       }
     });
+
+    // ✅ NOTIFY PHARMACISTS (MOVED INSIDE try block, AFTER creation)
+    await createNotification(req.db, {
+      tenantId: req.tenantId,
+      role: 'Pharmacist',
+      title: '💊 New Prescription',
+      message: `New prescription for ${patient?.firstName || 'Patient'} ${patient?.lastName || ''} requires dispensing.`,
+      type: 'PHARMACY_REQUEST',
+      priority: 'NORMAL',
+      link: `/patient-profile/${patientId}?tab=prescriptions`
+    });
+
     res.status(201).json(formattedPrescription);
   } catch (error) {
     console.error('Create prescription error:', error);
-    res.status(400).json({ error: error.message });
-  }
-});
-
-app.patch('/api/prescriptions/:id/dispense', authenticate, authorize('Pharmacist'), async (req, res) => {
-  try {
-    const { id } = req.params;
-    const prescription = await req.db.prescription.update({
-      where: { id },
-      data: {
-        dispensingStaffId: req.user.id,
-        status: 'Dispensed',
-        dispensedAt: new Date(),
-        updatedAt: new Date()
-      },
-      include: {
-        Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } },
-        Staff_Prescription_prescribingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } },
-        Staff_Prescription_dispensingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } }
-      }
-    });
-    const formattedPrescription = {
-      ...prescription,
-      patient: prescription.Patient,
-      prescribedBy: prescription.Staff_Prescription_prescribingStaffIdToStaff,
-      dispensedBy: prescription.Staff_Prescription_dispensingStaffIdToStaff
-    };
-    await req.db.auditLog.create({
-      data: {
-        staffId: req.user.id,
-        action: 'DISPENSE_PRESCRIPTION',
-        module: 'Pharmacy',
-        details: `Dispensed prescription ${id} for ${prescription.medication}`
-      }
-    });
-    res.json(formattedPrescription);
-  } catch (error) {
-    console.error('Dispense prescription error:', error);
-    res.status(400).json({ error: error.message });
-  }
-});
-
-// ============================================================
-// LAB ORDERS
-// ============================================================
-app.get('/api/lab-orders', authenticate, authorize('Doctor', 'Nurse', 'Obstetrician', 'Midwife', 'Admin', 'LabTechnician', 'LabScientist', 'Paediatrician'), async (req, res) => {
-  try {
-    let where = {};
-    const { patientId } = req.query;
-    if (patientId) where.patientId = patientId;
-
-    const labOrders = await req.db.labOrder.findMany({
-      where,
-      include: {
-        Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } },
-        Staff_LabOrder_orderingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } },
-        Staff_LabOrder_labStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-
-    res.json(labOrders.map(o => ({
-      ...o,
-      patient: o.Patient,
-      orderedBy: o.Staff_LabOrder_orderingStaffIdToStaff,
-      performedBy: o.Staff_LabOrder_labStaffIdToStaff
-    })));
-  } catch (error) {
-    console.error('Get all lab orders error:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.post('/api/lab-orders', authenticate, authorize('Doctor', 'Nurse', 'Obstetrician', 'Midwife', 'Admin'), async (req, res) => {
-  try {
-    const { patientId, testName, testType, priority, notes } = req.body;
-    if (!patientId || !testName || !testType) {
-      return res.status(400).json({ error: 'Missing required fields: patientId, testName, testType' });
-    }
-    const labOrder = await req.db.labOrder.create({
-      data: {
-        patientId, orderingStaffId: req.user.id, testName, testType,
-        priority: priority || 'Routine', status: 'Ordered',
-        notes: notes || null, updatedAt: new Date()
-      },
-      include: {
-        Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } },
-        Staff_LabOrder_orderingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } }
-      }
-    });
-    const formattedLabOrder = {
-      ...labOrder,
-      patient: labOrder.Patient,
-      orderedBy: labOrder.Staff_LabOrder_orderingStaffIdToStaff
-    };
-    await req.db.auditLog.create({
-      data: {
-        staffId: req.user.id,
-        action: 'CREATE_LAB_ORDER',
-        module: 'Lab',
-        details: `Created lab order for ${testName} for patient ${formattedLabOrder.patient?.hospitalId}`
-      }
-    });
-    res.status(201).json(formattedLabOrder);
-  } catch (error) {
-    console.error('Create lab order error:', error);
-    res.status(400).json({ error: error.message });
-  }
-});
-
-app.patch('/api/lab-orders/:id/results', authenticate, authorize('Doctor', 'Nurse', 'LabTechnician', 'LabScientist', 'Admin', 'Paediatrician'), async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { result, status } = req.body;
-    if (!result) return res.status(400).json({ error: 'Result is required' });
-    const labOrder = await req.db.labOrder.update({
-      where: { id },
-      data: {
-        result,
-        status: status || 'Completed',
-        resultDate: new Date(),
-        labStaffId: req.user.id,
-        updatedAt: new Date()
-      },
-      include: {
-        Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } },
-        Staff_LabOrder_orderingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } },
-        Staff_LabOrder_labStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } }
-      }
-    });
-    const formattedLabOrder = {
-      ...labOrder,
-      patient: labOrder.Patient,
-      orderedBy: labOrder.Staff_LabOrder_orderingStaffIdToStaff,
-      performedBy: labOrder.Staff_LabOrder_labStaffIdToStaff
-    };
-    await req.db.auditLog.create({
-      data: {
-        staffId: req.user.id,
-        action: 'UPDATE_LAB_RESULT',
-        module: 'Lab',
-        details: `Updated lab result for ${labOrder.testName} for patient ${formattedLabOrder.patient?.hospitalId}`
-      }
-    });
-    res.json(formattedLabOrder);
-  } catch (error) {
-    console.error('Update lab result error:', error);
-    res.status(400).json({ error: error.message });
-  }
-});
-
-app.patch('/api/lab-orders/:id/status', authenticate, authorize('Doctor', 'Nurse', 'LabTechnician', 'LabScientist', 'Admin', 'Paediatrician'), async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body;
-    if (!status) return res.status(400).json({ error: 'Status is required' });
-    const validStatuses = ['Ordered', 'In Progress', 'Completed', 'Cancelled'];
-    if (!validStatuses.includes(status)) return res.status(400).json({ error: 'Invalid status' });
-
-    const labOrder = await req.db.labOrder.update({
-      where: { id },
-      data: {
-        status,
-        ...(status === 'In Progress' && { labStaffId: req.user.id }),
-        ...(status === 'Completed' && { resultDate: new Date(), labStaffId: req.user.id }),
-        updatedAt: new Date()
-      },
-      include: {
-        Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } },
-        Staff_LabOrder_orderingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } },
-        Staff_LabOrder_labStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } }
-      }
-    });
-    const formattedLabOrder = {
-      ...labOrder,
-      patient: labOrder.Patient,
-      orderedBy: labOrder.Staff_LabOrder_orderingStaffIdToStaff,
-      performedBy: labOrder.Staff_LabOrder_labStaffIdToStaff
-    };
-    await req.db.auditLog.create({
-      data: {
-        staffId: req.user.id,
-        action: 'UPDATE_LAB_STATUS',
-        module: 'Lab',
-        details: `Updated lab order ${id} to ${status}`
-      }
-    });
-    res.json(formattedLabOrder);
-  } catch (error) {
-    console.error('Update lab status error:', error);
-    res.status(400).json({ error: error.message });
-  }
-});
-
-app.patch('/api/lab-orders/:id/validate', authenticate, authorize('LabScientist', 'Admin'), async (req, res) => {
-  try {
-    const { id } = req.params;
-    const labOrder = await req.db.labOrder.findUnique({ where: { id } });
-    if (!labOrder) return res.status(404).json({ error: 'Lab order not found' });
-    if (!labOrder.result) return res.status(400).json({ error: 'Cannot validate an order without results' });
-
-    const updated = await req.db.labOrder.update({
-      where: { id },
-      data: { validated: true, validatedBy: req.user.id, validatedAt: new Date(), updatedAt: new Date() },
-      include: {
-        Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } },
-        Staff_LabOrder_orderingStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } },
-        Staff_LabOrder_labStaffIdToStaff: { select: { id: true, firstName: true, lastName: true, role: true } }
-      }
-    });
-    await req.db.auditLog.create({
-      data: {
-        staffId: req.user.id,
-        action: 'VALIDATE_LAB_RESULT',
-        module: 'Lab',
-        details: `Validated lab result for ${labOrder.testName} for patient ${labOrder.patientId}`
-      }
-    });
-    res.json({
-      message: '✅ Lab result validated successfully!',
-      order: {
-        ...updated,
-        patient: updated.Patient,
-        orderedBy: updated.Staff_LabOrder_orderingStaffIdToStaff,
-        performedBy: updated.Staff_LabOrder_labStaffIdToStaff
-      }
-    });
-  } catch (error) {
-    console.error('Validate lab result error:', error);
     res.status(400).json({ error: error.message });
   }
 });
@@ -8314,31 +8147,6 @@ app.patch('/api/admissions/:id/transfer', authenticate, authorize('Admin', 'Reco
   }
 });
 
-// ============================================================
-// VITALS
-// ============================================================
-app.get('/api/patients/:patientId/vitals', authenticate, async (req, res) => {
-  try {
-    const { patientId } = req.params;
-    const vitals = await req.db.vitalSign.findMany({
-      where: { patientId },
-      include: { Staff: { select: { id: true, firstName: true, lastName: true, role: true } } },
-      orderBy: { recordedAt: 'desc' }
-    });
-    res.json(vitals.map(v => ({
-      ...v,
-      nurse: v.Staff
-        ? { ...v.Staff, fullName: v.Staff.firstName && v.Staff.lastName
-            ? `${v.Staff.firstName} ${v.Staff.lastName}`
-            : `${v.Staff.role || 'Unknown'} (ID: ${v.nurseId?.slice(0, 8) || 'Unknown'})` }
-        : { fullName: 'Unknown Nurse (Deleted)', role: 'Unknown' }
-    })));
-  } catch (error) {
-    console.error('Error fetching vitals:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
 app.post('/api/vitals', authenticate, authorize('Nurse', 'Midwife', 'Doctor', 'Obstetrician', 'Admin', 'Paediatrician'), async (req, res) => {
   try {
     const {
@@ -8346,6 +8154,12 @@ app.post('/api/vitals', authenticate, authorize('Nurse', 'Midwife', 'Doctor', 'O
       temperature, respiratoryRate, oxygenSaturation, weight, height, notes
     } = req.body;
     if (!patientId) return res.status(400).json({ error: 'Patient ID is required' });
+
+    // ✅ FETCH PATIENT so we can use their name in the notification
+    const patient = await req.db.patient.findUnique({
+      where: { id: patientId },
+      select: { id: true, firstName: true, lastName: true, hospitalId: true }
+    });
 
     const vital = await req.db.vitalSign.create({
       data: {
@@ -8369,6 +8183,31 @@ app.post('/api/vitals', authenticate, authorize('Nurse', 'Midwife', 'Doctor', 'O
         details: `Recorded vitals for patient ${patientId}`
       }
     });
+
+    // ✅ ALERT DOCTORS IF VITALS ARE ABNORMAL (MOVED INSIDE try BLOCK)
+    const isAbnormalBP = vital.bloodPressureSystolic && vital.bloodPressureSystolic > 140;
+    const isAbnormalTemp = vital.temperature && vital.temperature > 38.0;
+    const isAbnormalHR = vital.heartRate && vital.heartRate > 100;
+    const isLowO2 = vital.oxygenSaturation && vital.oxygenSaturation < 94;
+
+    if (isAbnormalBP || isAbnormalTemp || isAbnormalHR || isLowO2) {
+      const alerts = [];
+      if (isAbnormalBP) alerts.push(`High BP (${vital.bloodPressureSystolic}/${vital.bloodPressureDiastolic || '—'})`);
+      if (isAbnormalTemp) alerts.push(`Fever (${vital.temperature}°C)`);
+      if (isAbnormalHR) alerts.push(`Tachycardia (${vital.heartRate} bpm)`);
+      if (isLowO2) alerts.push(`Low SpO₂ (${vital.oxygenSaturation}%)`);
+
+      await createNotification(req.db, {
+        tenantId: req.tenantId,
+        role: 'Doctor',
+        title: '⚠️ Abnormal Vitals Recorded',
+        message: `${patient?.firstName || 'Patient'} ${patient?.lastName || ''} (${patient?.hospitalId || '—'}): ${alerts.join(', ')}.`,
+        type: 'EMERGENCY',
+        priority: 'URGENT',
+        link: `/patient-profile/${patientId}?tab=vitals`
+      });
+    }
+
     res.status(201).json(vital);
   } catch (error) {
     console.error('Error recording vitals:', error);
@@ -14023,6 +13862,64 @@ app.post(
     }
   }
 );
+
+// ============================================================
+// UNIVERSAL NOTIFICATIONS API
+// ============================================================
+app.get('/api/notifications', authenticate, async (req, res) => {
+  try {
+    const { role, id: staffId } = req.user;
+    const { unreadOnly } = req.query;
+
+    const where = {
+      tenantId: req.tenantId,
+      OR: [
+        { staffId: staffId }, // Specific to this user
+        { role: role, staffId: null } // Broadcast to their role
+      ]
+    };
+
+    if (unreadOnly === 'true') where.isRead = false;
+
+    const notifications = await req.db.notification.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 50
+    });
+
+    res.json(notifications);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.patch('/api/notifications/:id/read', authenticate, async (req, res) => {
+  try {
+    await req.db.notification.update({
+      where: { id: req.params.id, tenantId: req.tenantId },
+      data: { isRead: true, readAt: new Date() }
+    });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// HELPER: Call this function inside other routes to trigger an alert!
+async function createNotification(tx, data) {
+  return await tx.notification.create({
+    data: {
+      tenantId: data.tenantId,
+      staffId: data.staffId || null,
+      role: data.role || null,
+      title: data.title,
+      message: data.message,
+      type: data.type,
+      priority: data.priority || 'NORMAL',
+      link: data.link || null
+    }
+  });
+}
 
 
 // ============================================================

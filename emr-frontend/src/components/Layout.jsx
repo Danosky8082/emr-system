@@ -6,6 +6,7 @@ import { useTenant } from '../context/TenantContext';
 import api from '../api/client';
 import MobileMenu from './MobileMenu';
 import './Layout.css';
+import NotificationBell from './NotificationBell';
 
 // ============================================================
 // NAV DROPDOWN — reusable hover-controlled dropdown
@@ -925,6 +926,7 @@ const Layout = () => {
         )}
 
         <div className="nav-user">
+          <NotificationBell /> 
           <span>{user?.firstName} {user?.lastName}</span>
           <span className="role-badge">{user?.role}</span>
           <button
