@@ -22,21 +22,26 @@ const NotificationBell = () => {
       n => !prevIdsRef.current.has(n.id)
     );
 
-    console.log('🔔 Poll:', {
+    console.log('🔔 POLL RESULT:', {
       total: newNotifications.length,
-      prevCount: prevIdsRef.current.size,
-      hasNew: hasNewNotification,
+      prevIdsSize: prevIdsRef.current.size,
+      hasNewNotification,
+      newIds: [...newIds],
+      prevIds: [...prevIdsRef.current],
     });
 
     if (hasNewNotification && prevIdsRef.current.size > 0) {
-      console.log('🔔 NEW NOTIFICATION DETECTED — playing sound');
+      console.log('🔔 CALLING playNotificationSound()');
       playNotificationSound();
+    } else {
+      console.log('🔕 SKIPPING sound. Reason:',
+        !hasNewNotification ? 'no new notification' : 'first fetch (prevIds empty)');
     }
 
     prevIdsRef.current = newIds;
     setNotifications(newNotifications);
   } catch (error) {
-    console.error('Failed to load notifications');
+    console.error('Failed to load notifications', error);
   }
 };
 
