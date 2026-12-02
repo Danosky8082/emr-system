@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import toast from 'react-hot-toast';
-import { playNotificationSound } from '../utils/notificationSound';
+import { playNotificationSound, unlockAudio } from '../utils/notificationSound';
+
 
 const NotificationBell = () => {
   const [notifications, setNotifications] = useState([]);
@@ -12,26 +13,32 @@ const NotificationBell = () => {
   const prevIdsRef = useRef(new Set());
 
   const fetchNotifications = async () => {
-    try {
-      const res = await api.get('/notifications?unreadOnly=true');
-      const newNotifications = res.data; // ✅ Define it
+  try {
+    const res = await api.get('/notifications?unreadOnly=true');
+    const newNotifications = res.data;
 
-      // ✅ Play sound if there are NEW notifications (after first fetch)
-      const newIds = new Set(newNotifications.map(n => n.id));
-      const hasNewNotification = newNotifications.some(
-        n => !prevIdsRef.current.has(n.id)
-      );
+    const newIds = new Set(newNotifications.map(n => n.id));
+    const hasNewNotification = newNotifications.some(
+      n => !prevIdsRef.current.has(n.id)
+    );
 
-      if (hasNewNotification && prevIdsRef.current.size > 0) {
-        playNotificationSound();
-      }
+    console.log('🔔 Poll:', {
+      total: newNotifications.length,
+      prevCount: prevIdsRef.current.size,
+      hasNew: hasNewNotification,
+    });
 
-      prevIdsRef.current = newIds;
-      setNotifications(newNotifications);
-    } catch (error) {
-      console.error('Failed to load notifications');
+    if (hasNewNotification && prevIdsRef.current.size > 0) {
+      console.log('🔔 NEW NOTIFICATION DETECTED — playing sound');
+      playNotificationSound();
     }
-  };
+
+    prevIdsRef.current = newIds;
+    setNotifications(newNotifications);
+  } catch (error) {
+    console.error('Failed to load notifications');
+  }
+};
 
   // Poll every 30 seconds for new alerts
   useEffect(() => {
@@ -50,6 +57,17 @@ const NotificationBell = () => {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  useEffect(() => {
+  // Unlock on first click/keypress anywhere
+  const unlock = () => unlockAudio();
+  document.addEventListener('click', unlock, { once: true });
+  document.addEventListener('keydown', unlock, { once: true });
+  return () => {
+    document.removeEventListener('click', unlock);
+    document.removeEventListener('keydown', unlock);
+  };
+}, []);
 
   const handleRead = async (id, link) => {
     try {

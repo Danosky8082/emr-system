@@ -1,45 +1,62 @@
 // src/utils/notificationSound.js
-// Simple notification beep using Web Audio API (no external file needed)
-
 let audioContext = null;
 
-export const playNotificationSound = () => {
-  try {
-    // Create context on first call (required by browsers)
-    if (!audioContext) {
+const getContext = () => {
+  if (!audioContext) {
+    try {
       audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    } catch (err) {
+      console.warn('Web Audio not supported:', err.message);
+      return null;
     }
-
-    // Resume if suspended (browser autoplay policy)
-    if (audioContext.state === 'suspended') {
-      audioContext.resume();
-    }
-
-    // Play a pleasant two-tone chime
-    const playTone = (frequency, startTime, duration) => {
-      const oscillator = audioContext.createOscillator();
-      const gainNode = audioContext.createGain();
-
-      oscillator.connect(gainNode);
-      gainNode.connect(audioContext.destination);
-
-      oscillator.frequency.value = frequency;
-      oscillator.type = 'sine';
-
-      // Fade in and out to avoid clicks
-      gainNode.gain.setValueAtTime(0, startTime);
-      gainNode.gain.linearRampToValueAtTime(0.3, startTime + 0.01);
-      gainNode.gain.linearRampToValueAtTime(0, startTime + duration);
-
-      oscillator.start(startTime);
-      oscillator.stop(startTime + duration);
-    };
-
-    const now = audioContext.currentTime;
-    playTone(880, now, 0.15);        // High note (A5)
-    playTone(660, now + 0.15, 0.25); // Lower note (E5)
-  } catch (err) {
-    // Silently fail — sound is optional
-    console.warn('Could not play notification sound:', err.message);
   }
+  return audioContext;
+};
+
+export const unlockAudio = () => {
+  const ctx = getContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    ctx.resume().then(() => {
+      console.log('🔓 AudioContext unlocked:', ctx.state);
+    }).catch((err) => console.warn('resume() failed:', err.message));
+  } else {
+    console.log('🔓 AudioContext already:', ctx.state);
+  }
+};
+
+export const playNotificationSound = () => {
+  const ctx = getContext();
+  if (!ctx) return;
+
+  // Always try to resume — this is the critical line
+  if (ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+
+  // Wait a tick for resume to complete
+  setTimeout(() => {
+    try {
+      const playTone = (frequency, startTime, duration) => {
+        const oscillator = ctx.createOscillator();
+        const gainNode = ctx.createGain();
+        oscillator.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        oscillator.frequency.value = frequency;
+        oscillator.type = 'sine';
+        gainNode.gain.setValueAtTime(0, startTime);
+        gainNode.gain.linearRampToValueAtTime(0.5, startTime + 0.01);
+        gainNode.gain.linearRampToValueAtTime(0, startTime + duration);
+        oscillator.start(startTime);
+        oscillator.stop(startTime + duration);
+      };
+
+      const now = ctx.currentTime;
+      playTone(880, now, 0.15);
+      playTone(660, now + 0.15, 0.25);
+      console.log('🔔 Chime played at', now);
+    } catch (err) {
+      console.warn('playTone failed:', err.message);
+    }
+  }, 50);
 };

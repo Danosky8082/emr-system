@@ -66,7 +66,13 @@ const HospitalLogin = () => {
         );
       }
 
-      login(token, staff);
+       login(token, staff);
+
+      // ✅ Unlock audio context (browser requires user gesture)
+      try {
+        const { unlockAudio } = await import('../utils/notificationSound');
+        unlockAudio();
+      } catch {}
 
       // Remember this hospital for the next visit (30 days)
       try {

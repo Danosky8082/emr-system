@@ -62,7 +62,13 @@ const Login = () => {
       // ─────────────────────────────────────────────────────────
       login(token, staff);
 
-            login(token, staff);
+             login(token, staff);
+
+      // ✅ Unlock audio context (browser requires user gesture)
+      try {
+        const { unlockAudio } = await import('../utils/notificationSound');
+        unlockAudio();
+      } catch {}
 
       // Remember which hospital this user belongs to (30 days)
       try {
