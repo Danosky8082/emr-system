@@ -1,62 +1,59 @@
 // src/utils/notificationSound.js
-let audioContext = null;
 
-const getContext = () => {
-  if (!audioContext) {
-    try {
-      audioContext = new (window.AudioContext || window.webkitAudioContext)();
-    } catch (err) {
-      console.warn('Web Audio not supported:', err.message);
-      return null;
-    }
+// Store the AudioContext globally
+let audioCtx = null;
+
+const getAudioContext = () => {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   }
-  return audioContext;
+  return audioCtx;
 };
 
 export const unlockAudio = () => {
-  const ctx = getContext();
-  if (!ctx) return;
+  const ctx = getAudioContext();
   if (ctx.state === 'suspended') {
-    ctx.resume().then(() => {
-      console.log('🔓 AudioContext unlocked:', ctx.state);
-    }).catch((err) => console.warn('resume() failed:', err.message));
-  } else {
-    console.log('🔓 AudioContext already:', ctx.state);
+    ctx.resume().then(() => console.log('🔓 Audio unlocked'));
   }
 };
 
-export const playNotificationSound = () => {
-  const ctx = getContext();
-  if (!ctx) return;
 
-  // Always try to resume — this is the critical line
-  if (ctx.state === 'suspended') {
-    ctx.resume().catch(() => {});
-  }
 
-  // Wait a tick for resume to complete
-  setTimeout(() => {
-    try {
-      const playTone = (frequency, startTime, duration) => {
-        const oscillator = ctx.createOscillator();
-        const gainNode = ctx.createGain();
-        oscillator.connect(gainNode);
-        gainNode.connect(ctx.destination);
-        oscillator.frequency.value = frequency;
-        oscillator.type = 'sine';
-        gainNode.gain.setValueAtTime(0, startTime);
-        gainNode.gain.linearRampToValueAtTime(0.5, startTime + 0.01);
-        gainNode.gain.linearRampToValueAtTime(0, startTime + duration);
-        oscillator.start(startTime);
-        oscillator.stop(startTime + duration);
-      };
+export const playNotificationSound = async () => {
+  console.log('🎵 ATTEMPTING TO PLAY SOUND');
+  try {
+    const ctx = getAudioContext();
 
-      const now = ctx.currentTime;
-      playTone(880, now, 0.15);
-      playTone(660, now + 0.15, 0.25);
-      console.log('🔔 Chime played at', now);
-    } catch (err) {
-      console.warn('playTone failed:', err.message);
+    // If it's suspended, we MUST wait for it to resume before playing
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
     }
-  }, 50);
+
+    const playTone = (freq, start, duration) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+      
+      // Fade in and out to prevent popping sounds
+      gain.gain.setValueAtTime(0, ctx.currentTime + start);
+      gain.gain.linearRampToValueAtTime(0.5, ctx.currentTime + start + 0.05);
+      gain.gain.linearRampToValueAtTime(0, ctx.currentTime + start + duration);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc.start(ctx.currentTime + start);
+      osc.stop(ctx.currentTime + start + duration);
+    };
+
+    // Play a pleasant two-tone "ding-dong"
+    playTone(880, 0, 0.2);      // High note
+    playTone(660, 0.15, 0.3);   // Low note
+    
+    console.log('🔔 Sound played!');
+  } catch (err) {
+    console.error('❌ Sound failed:', err);
+  }
 };
