@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
-import toast from 'react-hot-toast';
 import { playNotificationSound, unlockAudio } from '../utils/notificationSound';
-
 
 const NotificationBell = () => {
   const [notifications, setNotifications] = useState([]);
@@ -12,47 +10,34 @@ const NotificationBell = () => {
   const navigate = useNavigate();
   const prevIdsRef = useRef(new Set());
 
-  const fetchNotifications = async () => {
-  try {
-    const res = await api.get('/notifications?unreadOnly=true');
-    const newNotifications = res.data;
-
-    const newIds = new Set(newNotifications.map(n => n.id));
-    const hasNewNotification = newNotifications.some(
-      n => !prevIdsRef.current.has(n.id)
-    );
-
-    console.log('🔔 POLL RESULT:', {
-      total: newNotifications.length,
-      prevIdsSize: prevIdsRef.current.size,
-      hasNewNotification,
-      newIds: [...newIds],
-      prevIds: [...prevIdsRef.current],
-    });
-
-    if (hasNewNotification && prevIdsRef.current.size > 0) {
-      console.log('🔔 CALLING playNotificationSound()');
-      playNotificationSound();
-    } else {
-      console.log('🔕 SKIPPING sound. Reason:',
-        !hasNewNotification ? 'no new notification' : 'first fetch (prevIds empty)');
-    }
-
-    prevIdsRef.current = newIds;
-    setNotifications(newNotifications);
-  } catch (error) {
-    console.error('Failed to load notifications', error);
-  }
-};
-
-  // Poll every 30 seconds for new alerts
   useEffect(() => {
+    const fetchNotifications = async () => {
+      try {
+        const res = await api.get('/notifications?unreadOnly=true');
+        
+        // ✅ CRITICAL FIX: Ensure it's an array before saving to state
+        const data = Array.isArray(res.data) ? res.data : [];
+        setNotifications(data);
+        
+        const newIds = new Set(data.map(n => n.id));
+        const hasNew = data.some(n => !prevIdsRef.current.has(n.id));
+
+        if (hasNew && prevIdsRef.current.size > 0) {
+          playNotificationSound();
+        }
+
+        prevIdsRef.current = newIds;
+      } catch (err) {
+        console.warn('Notification fetch failed:', err.message);
+        // Fail silently, do not crash the app
+      }
+    };
+
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 30000);
     return () => clearInterval(interval);
   }, []);
 
-  // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -63,17 +48,6 @@ const NotificationBell = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  useEffect(() => {
-  // Unlock on first click/keypress anywhere
-  const unlock = () => unlockAudio();
-  document.addEventListener('click', unlock, { once: true });
-  document.addEventListener('keydown', unlock, { once: true });
-  return () => {
-    document.removeEventListener('click', unlock);
-    document.removeEventListener('keydown', unlock);
-  };
-}, []);
-
   const handleRead = async (id, link) => {
     try {
       await api.patch(`/notifications/${id}/read`);
@@ -81,24 +55,25 @@ const NotificationBell = () => {
       prevIdsRef.current.delete(id);
       if (link) navigate(link);
       setIsOpen(false);
-    } catch (error) {
-      toast.error('Failed to mark as read');
+    } catch (err) {
+      console.warn('Failed to mark as read');
     }
   };
 
-  const unreadCount = notifications.length;
+  // ✅ CRITICAL FIX: Safe length check
+  const unreadCount = Array.isArray(notifications) ? notifications.length : 0;
 
   return (
-    <div className="notification-wrapper" ref={dropdownRef} style={{ position: 'relative' }}>
+    <div ref={dropdownRef} style={{ position: 'relative' }}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        style={{ background: 'none', border: 'none', color: 'white', fontSize: '20px', cursor: 'pointer', position: 'relative' }}
+        style={{ background: 'none', border: 'none', color: 'white', fontSize: '20px', cursor: 'pointer', position: 'relative', display: 'flex', alignItems: 'center' }}
         aria-label="Notifications"
       >
         🔔
         {unreadCount > 0 && (
           <span style={{
-            position: 'absolute', top: '-5px', right: '-5px',
+            position: 'absolute', top: '-5px', right: '-8px',
             background: '#ef4444', color: 'white', borderRadius: '50%',
             width: '18px', height: '18px', fontSize: '11px',
             display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold'
@@ -120,7 +95,7 @@ const NotificationBell = () => {
           </div>
 
           <div style={{ maxHeight: '350px', overflowY: 'auto' }}>
-            {notifications.length === 0 ? (
+            {unreadCount === 0 ? (
               <div style={{ padding: '20px', textAlign: 'center', color: '#6b7280', fontSize: '14px' }}>
                 No new notifications
               </div>
@@ -138,10 +113,10 @@ const NotificationBell = () => {
                   }}
                 >
                   <div style={{ fontWeight: '600', fontSize: '14px', color: '#1a1a2e', marginBottom: '4px' }}>
-                    {n.title}
+                    {n.title || 'Notification'}
                   </div>
                   <div style={{ fontSize: '13px', color: '#4b5563', lineHeight: '1.4' }}>
-                    {n.message}
+                    {n.message || ''}
                   </div>
                   <div style={{ fontSize: '11px', color: '#9ca3af', marginTop: '6px' }}>
                     {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

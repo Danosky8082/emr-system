@@ -925,7 +925,7 @@ const Layout = () => {
           </>
         )}
 
-        {/* <div className="nav-user">
+        <div className="nav-user">
           <NotificationBell /> 
           <span>{user?.firstName} {user?.lastName}</span>
           <span className="role-badge">{user?.role}</span>
@@ -956,7 +956,7 @@ const Layout = () => {
           </button>
 
           <button onClick={handleLogout} className="btn btn-danger btn-sm">Logout</button>
-        </div> */}
+        </div>
       </nav>
 
       <main className="main-content">
