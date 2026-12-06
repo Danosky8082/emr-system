@@ -938,33 +938,26 @@ const Layout = () => {
           <span className="role-badge">{user?.role}</span>
           
           <button
-            onClick={() => {
-              unlockAudio();
-              alert('🔔 Notification sounds enabled for this session!');
-            }}
-            className="btn btn-secondary btn-sm"
-            style={{
-              background: 'rgba(255,255,255,0.15)',
-              color: '#fff',
-              border: '1px solid rgba(255,255,255,0.2)',
-            }}
-            title="Click to enable notification sounds"
-          >
-            🔊
-          </button>
-          
-          <button
-            onClick={() => {
-              if (window.confirm('Switch to another hospital? You will be logged out.')) {
-                handleLogout();
-              }
-            }}
-            className="btn btn-secondary btn-sm"
-            style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)' }}
-            title="Change hospital"
-          >
-            🏥 Switch
-          </button>
+  onClick={() => {
+    unlockAudio();
+    alert('🔔 Notification sounds enabled for this session!');
+  }}
+  style={{
+    background: 'rgba(255,255,255,0.1)',
+    border: '1px solid rgba(255,255,255,0.3)',
+    color: 'white',
+    borderRadius: '6px',
+    padding: '4px 10px',
+    fontSize: '12px',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '4px',
+  }}
+  title="Enable notification sounds"
+>
+  🔊 Enable
+</button>
 
           <button
             onClick={() => navigate('/change-password')}

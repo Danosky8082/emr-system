@@ -1,9 +1,10 @@
 // src/utils/notificationSound.js
+// ✅ Follows Chrome's autoplay policy: create/resume AudioContext ONLY inside a user gesture.
 
 let audioCtx = null;
 
-// 1. Get or create the AudioContext
-const getCtx = () => {
+// Create (or get) the AudioContext. Do NOT call this outside a user gesture.
+const createCtx = () => {
   if (typeof window === 'undefined') return null;
   if (!audioCtx) {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -14,76 +15,68 @@ const getCtx = () => {
   return audioCtx;
 };
 
-// 2. Call this when the user clicks "Login" or clicks anywhere on the screen
+/**
+ * Call this from a click/tap/keydown handler (e.g., login button, "Enable Alerts" button).
+ * Creates the AudioContext and resumes it — the only place this is allowed.
+ */
 export const unlockAudio = () => {
-  const ctx = getCtx();
+  const ctx = createCtx();
   if (!ctx) return;
-  
   if (ctx.state === 'suspended') {
-    ctx.resume().then(() => {
-      console.log('🔓 Audio unlocked');
-      // Play a silent sound to prove it works
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.001);
-    }).catch((e) => console.warn('Unlock failed:', e));
+    ctx.resume()
+      .then(() => console.log('🔓 Audio unlocked, state:', ctx.state))
+      .catch((e) => console.warn('Unlock failed:', e));
+  } else {
+    console.log('🔓 Audio already unlocked, state:', ctx.state);
   }
 };
 
-// 3. The actual chime
+/**
+ * Plays the chime. Safe to call from a timer, because by now the context
+ * was already unlocked by a user gesture earlier.
+ */
 export const playNotificationSound = () => {
-  const ctx = getCtx();
+  const ctx = createCtx();
   if (!ctx) return;
 
-  // Force it to resume if the browser put it to sleep
+  // Chrome may put an unlocked context back into suspended after inactivity.
+  // resume() here is fine — if the user has already interacted with the page,
+  // it will succeed.
   if (ctx.state === 'suspended') {
-    ctx.resume().then(() => {
-      playChime(ctx);
-    }).catch(() => {});
+    ctx.resume()
+      .then(() => playChime(ctx))
+      .catch((e) => console.warn('Could not resume to play chime:', e));
   } else {
     playChime(ctx);
   }
 };
 
-const playChime = (ctx) => {
+function playChime(ctx) {
   try {
     const now = ctx.currentTime;
-    
-    // Create two oscillators for the two-tone chime
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const gain = ctx.createGain();
 
-    // Tone 1 (Higher pitch)
-    osc1.type = 'sine';
-    osc1.frequency.setValueAtTime(880, now);
-    
-    // Tone 2 (Lower pitch)
-    osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(660, now + 0.15);
+    // Two-tone chime: high → low
+    const tones = [
+      { freq: 880, start: 0, dur: 0.15 },
+      { freq: 660, start: 0.15, dur: 0.25 },
+    ];
 
-    // Volume control (fade in and out to prevent popping)
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(0.5, now + 0.05);
-    gain.gain.linearRampToValueAtTime(0, now + 0.4);
+    tones.forEach(({ freq, start, dur }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + start);
+      gain.gain.setValueAtTime(0, now + start);
+      gain.gain.linearRampToValueAtTime(0.5, now + start + 0.01);
+      gain.gain.linearRampToValueAtTime(0, now + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur);
+    });
 
-    // Connect and play
-    osc1.connect(gain);
-    osc2.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc1.start(now);
-    osc1.stop(now + 0.15);
-    
-    osc2.start(now + 0.15);
-    osc2.stop(now + 0.4);
-    
-    console.log('🔔 Sound played successfully');
+    console.log('🔔 Chime played');
   } catch (e) {
-    console.warn('Audio play error:', e);
+    console.warn('playChime failed:', e);
   }
-};
+}
