@@ -6,6 +6,8 @@ import axios from 'axios';
 import { usePlatformAuth } from '../context/PlatformAuthContext';
 import './Login.css';
 import api from '../api/client';
+import { unlockAudio } from '../utils/notificationSound';
+
 
 const PlatformLogin = () => {
   const [identifier, setIdentifier] = useState('');
@@ -16,6 +18,7 @@ const PlatformLogin = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    unlockAudio();
     setLoading(true);
     try {
       const res = await api.post('/platform/login', {
