@@ -7,7 +7,7 @@ import api from '../api/client';
 import MobileMenu from './MobileMenu';
 import './Layout.css';
 import NotificationBell from './NotificationBell';
-import { unlockAudio } from '../utils/notificationSound';
+import { initAudio } from '../utils/notificationSound';
 
 // ============================================================
 // NAV DROPDOWN — reusable hover-controlled dropdown
@@ -76,7 +76,7 @@ const Layout = () => {
 
     // ✅ Unlock audio on mount (for returning users)
   useEffect(() => {
-    unlockAudio();
+    initAudio();
   }, []);
 
   // ============================================================
@@ -939,7 +939,7 @@ const Layout = () => {
           
           <button
   onClick={() => {
-    unlockAudio();
+    initAudio();
     alert('🔔 Notification sounds enabled for this session!');
   }}
   style={{

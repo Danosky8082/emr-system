@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
-import { playNotificationSound } from '../utils/notificationSound'; // ✅ Removed unlockAudio
+import { playNotificationSound } from '../utils/notificationSound'; // ✅ No unlockAudio
 
 const NotificationBell = () => {
   const [notifications, setNotifications] = useState([]);
@@ -21,10 +21,8 @@ const NotificationBell = () => {
         const hasNew = data.some(n => !prevIdsRef.current.has(n.id));
 
         if (hasNew && prevIdsRef.current.size > 0) {
-          // ✅ Play sound (this is safe because user clicked Login/Enable Alerts earlier)
-          playNotificationSound();
+          playNotificationSound(); // ✅ Just play, never init
 
-          // ✅ Show browser push notification
           if ('Notification' in window && Notification.permission === 'granted') {
             new Notification('🔔 New Alert', {
               body: data[0]?.message || 'You have a new notification',
@@ -45,12 +43,9 @@ const NotificationBell = () => {
     return () => clearInterval(interval);
   }, []);
 
-  // Request browser notification permission on mount (once)
   useEffect(() => {
     if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().then(perm => {
-        console.log('Notification permission:', perm);
-      });
+      Notification.requestPermission();
     }
   }, []);
 

@@ -1,77 +1,76 @@
 // src/utils/notificationSound.js
 
 let audioCtx = null;
-let userHasInteracted = false; // ✅ Gate — only true after a real click
+let initialized = false;
 
-const createCtx = () => {
-  if (typeof window === 'undefined') return null;
-  if (!userHasInteracted) return null; // ✅ Refuse to create without gesture
-  if (!audioCtx) {
+/**
+ * Call this ONLY from a real click handler.
+ * It creates the AudioContext for the first time.
+ * Browsers will accept this because it's inside a user gesture.
+ */
+export const initAudio = () => {
+  if (initialized) return;
+  try {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (AudioContext) {
-      audioCtx = new AudioContext();
-    }
-  }
-  return audioCtx;
-};
-
-// ✅ Call this from a click/tap/keydown handler
-export const unlockAudio = () => {
-  userHasInteracted = true; // ✅ Mark that the user has interacted
-  
-  const ctx = createCtx();
-  if (!ctx) return;
-  
-  if (ctx.state === 'suspended') {
-    ctx.resume()
-      .then(() => console.log('🔓 Audio unlocked, state:', ctx.state))
-      .catch((e) => console.warn('Unlock failed:', e));
-  } else {
-    console.log('🔓 Audio already unlocked, state:', ctx.state);
+    audioCtx = new AudioContext();
+    
+    // Play a silent tone to "warm up" the context (this is the trick)
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0;
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.001);
+    
+    initialized = true;
+    console.log('🔓 Audio initialized, state:', audioCtx.state);
+  } catch (e) {
+    console.warn('Audio init failed:', e);
   }
 };
 
-// ✅ Safe to call from a timer AFTER unlockAudio has been called
+export const unlockAudio = initAudio; // Alias for backward compatibility
+
 export const playNotificationSound = () => {
-  if (!userHasInteracted) {
-    console.warn('🔕 Sound skipped: user has not interacted with the page yet');
+  if (!audioCtx) {
+    console.warn('🔕 Audio not initialized yet. Click 🔊 to enable sounds.');
     return;
   }
-  
-  const ctx = createCtx();
-  if (!ctx) return;
 
-  if (ctx.state === 'suspended') {
-    ctx.resume()
-      .then(() => playChime(ctx))
-      .catch(() => {});
-  } else {
-    playChime(ctx);
+  try {
+    // Try to resume if suspended
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().then(() => playChime());
+    } else {
+      playChime();
+    }
+  } catch (e) {
+    console.warn('Sound error:', e);
   }
 };
 
-function playChime(ctx) {
+function playChime() {
+  if (!audioCtx) return;
   try {
-    const now = ctx.currentTime;
-    const tones = [
-      { freq: 880, start: 0, dur: 0.15 },
-      { freq: 660, start: 0.15, dur: 0.25 },
-    ];
-    tones.forEach(({ freq, start, dur }) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+    const now = audioCtx.currentTime;
+
+    // Play two tones: high then low
+    [{ f: 880, s: 0 }, { f: 660, s: 0.15 }].forEach(({ f, s }) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + start);
-      gain.gain.setValueAtTime(0, now + start);
-      gain.gain.linearRampToValueAtTime(0.5, now + start + 0.01);
-      gain.gain.linearRampToValueAtTime(0, now + start + dur);
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0, now + s);
+      gain.gain.linearRampToValueAtTime(0.5, now + s + 0.01);
+      gain.gain.linearRampToValueAtTime(0, now + s + 0.2);
       osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + start);
-      osc.stop(now + start + dur);
+      gain.connect(audioCtx.destination);
+      osc.start(now + s);
+      osc.stop(now + s + 0.25);
     });
-    console.log('🔔 Chime played');
+    console.log('🔔 Chime played at', now.toFixed(2));
   } catch (e) {
-    console.warn('playChime failed:', e);
+    console.warn('playChime error:', e);
   }
 }

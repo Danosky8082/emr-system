@@ -7,7 +7,7 @@ import api from '../api/client';
 import toast from 'react-hot-toast';
 import OrbitLoader from '../components/OrbitLoader'; // ✅ Import the loader
 import './Login.css';
-import { unlockAudio } from '../utils/notificationSound';
+import { initAudio } from '../utils/notificationSound';
 
 const HospitalLogin = () => {
   const { hospitalSlug } = useParams();
@@ -46,13 +46,14 @@ const HospitalLogin = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    unlockAudio(); 
+    initAudio();
     setLoading(true);
 
     try {
       // ✅ Unlock audio on user click
-      const { unlockAudio } = await import('../utils/notificationSound');
-      unlockAudio();
+      const {initAudio} = await import('../utils/notificationSound');
+          initAudio();
+
 
       const res = await api.post('/auth/login', {
         identifier: identifier.trim(),

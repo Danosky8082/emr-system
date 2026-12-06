@@ -6,7 +6,7 @@ import axios from 'axios';
 import { usePlatformAuth } from '../context/PlatformAuthContext';
 import './Login.css';
 import api from '../api/client';
-import { unlockAudio } from '../utils/notificationSound';
+import { initAudio } from '../utils/notificationSound';
 
 
 const PlatformLogin = () => {
@@ -18,7 +18,7 @@ const PlatformLogin = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    unlockAudio();
+    initAudio();
     setLoading(true);
     try {
       const res = await api.post('/platform/login', {
