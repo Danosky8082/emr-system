@@ -44,14 +44,15 @@ const HospitalLogin = () => {
     if (hospitalSlug) fetchHospital();
   }, [hospitalSlug, setTenant]);
 
-  const handleSubmit = async (e) => {
+    const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
 
+    try {
       const res = await api.post('/auth/login', {
         identifier: identifier.trim(),
         password: password.trim(),
-        hospitalSlug: hospitalSlug, // ✅ Send slug so backend resolves correct tenant
+        hospitalSlug: hospitalSlug,
       });
 
       const { token, staff } = res.data;
@@ -61,10 +62,8 @@ const HospitalLogin = () => {
         return;
       }
 
-      // Save token & user
       login(token, staff);
-      
-      // Ensure tenant is set (in case fetch failed earlier)
+
       if (staff.tenantId && !hospital) {
         setTenant(staff.tenantId);
       }
@@ -169,7 +168,7 @@ const HospitalLogin = () => {
             </div>
           </div>
 
-          <button type="submit" className="btn btn-primary btn-full" disabled={loading}onClick={initAudio}>
+          <button type="submit" className="btn btn-primary btn-full" disabled={loading} onClick={initAudio}>
             {loading ? 'Authenticating…' : 'Sign In'}
           </button>
         </form>
