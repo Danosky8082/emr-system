@@ -46,14 +46,7 @@ const HospitalLogin = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    initAudio();
     setLoading(true);
-
-    try {
-      // ✅ Unlock audio on user click
-      const {initAudio} = await import('../utils/notificationSound');
-          initAudio();
-
 
       const res = await api.post('/auth/login', {
         identifier: identifier.trim(),
@@ -176,7 +169,7 @@ const HospitalLogin = () => {
             </div>
           </div>
 
-          <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
+          <button type="submit" className="btn btn-primary btn-full" disabled={loading}onClick={initAudio}>
             {loading ? 'Authenticating…' : 'Sign In'}
           </button>
         </form>

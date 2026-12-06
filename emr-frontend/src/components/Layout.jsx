@@ -74,10 +74,7 @@ const Layout = () => {
     typeof window !== 'undefined' ? window.innerWidth < 1400 : false
   );
 
-    // ✅ Unlock audio on mount (for returning users)
-  useEffect(() => {
-    initAudio();
-  }, []);
+    
 
   // ============================================================
   // MENU STRUCTURE — drives both desktop nav and mobile menu

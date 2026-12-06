@@ -35,7 +35,6 @@ const Login = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    initAudio();  
     setLoading(true);
 
     const trimmedIdentifier = identifier.trim();
@@ -206,6 +205,7 @@ await new Promise((resolve) => setTimeout(resolve, 900));
             type="submit"
             className="btn btn-primary"
             disabled={loading}
+            onClick={initAudio}
           >
             {loading ? 'Authenticating…' : 'Sign In'}
           </button>

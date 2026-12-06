@@ -18,7 +18,6 @@ const PlatformLogin = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    initAudio();
     setLoading(true);
     try {
       const res = await api.post('/platform/login', {
