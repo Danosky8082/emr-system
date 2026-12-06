@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTenant } from '../context/TenantContext';
 import api from '../api/client';
 import './Login.css';
+import { unlockAudio } from '../utils/notificationSound';
 
 const Login = () => {
   const [identifier, setIdentifier] = useState('');
@@ -34,6 +35,7 @@ const Login = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    unlockAudio(); 
     setLoading(true);
 
     const trimmedIdentifier = identifier.trim();

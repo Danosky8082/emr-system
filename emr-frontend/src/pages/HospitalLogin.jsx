@@ -1,17 +1,18 @@
 // src/pages/HospitalLogin.jsx
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
-import toast from 'react-hot-toast';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTenant } from '../context/TenantContext';
-import './Login.css';
 import api from '../api/client';
+import toast from 'react-hot-toast';
+import OrbitLoader from '../components/OrbitLoader'; // ✅ Import the loader
+import './Login.css';
 
 const HospitalLogin = () => {
   const { hospitalSlug } = useParams();
   const navigate = useNavigate();
   const { login } = useAuth();
-  const { setTenant } = useTenant();
+  const { setTenant, hospitalLogo, hospitalName } = useTenant(); // ✅ Use dynamic tenant data
 
   const [hospital, setHospital] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -19,6 +20,7 @@ const HospitalLogin = () => {
   const [notFound, setNotFound] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   // ✅ Fetch hospital by slug on mount
   useEffect(() => {
@@ -26,6 +28,11 @@ const HospitalLogin = () => {
       try {
         const res = await api.get(`/hospitals/slug/${hospitalSlug}`);
         setHospital(res.data);
+        
+        // ✅ Immediately update the TenantContext so the whole app knows
+        if (res.data) {
+          setTenant(res.data.id, res.data, res.data.settings);
+        }
       } catch (error) {
         console.error('Hospital fetch failed:', error);
         setNotFound(true);
@@ -34,202 +41,151 @@ const HospitalLogin = () => {
       }
     };
     if (hospitalSlug) fetchHospital();
-  }, [hospitalSlug]);
+  }, [hospitalSlug, setTenant]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
 
-    const trimmedIdentifier = identifier.trim();
-    const trimmedPassword = password.trim();
-
     try {
-      // ⚡ UPDATED: Unified payload using 'identifier' and forcing the 'hospitalSlug'
-      const payload = {
-        identifier: trimmedIdentifier,
-        password: trimmedPassword,
-        hospitalSlug: hospitalSlug, // Force the backend to check this specific hospital
-      };
+      // ✅ Unlock audio on user click
+      const { unlockAudio } = await import('../utils/notificationSound');
+      unlockAudio();
 
-      const response = await api.post('/auth/login', payload, {
-        headers: { 'Content-Type': 'application/json' },
+      const res = await api.post('/auth/login', {
+        identifier: identifier.trim(),
+        password: password.trim(),
+        hospitalSlug: hospitalSlug, // ✅ Send slug so backend resolves correct tenant
       });
 
-      const { token, staff } = response.data;
+      const { token, staff } = res.data;
 
-      // ✅ Set tenant context
-      if (staff.tenantId) {
-        setTenant(
-          staff.tenantId,
-          hospital,
-          hospital?.settings || hospital?.Settings || null
-        );
+      if (!token || !staff) {
+        toast.error('Login response was missing a token or staff record.');
+        return;
       }
 
-       login(token, staff);
+      // Save token & user
+      login(token, staff);
+      
+      // Ensure tenant is set (in case fetch failed earlier)
+      if (staff.tenantId && !hospital) {
+        setTenant(staff.tenantId);
+      }
 
-      // ✅ Unlock audio context (browser requires user gesture)
-      try {
-        const { unlockAudio } = await import('../utils/notificationSound');
-        unlockAudio();
-      } catch {}
-
-      // Remember this hospital for the next visit (30 days)
-      try {
-        document.cookie = `last_hospital_slug=${hospitalSlug}; max-age=${60 * 60 * 24 * 30}; path=/; SameSite=Lax`;
-        if (hospital?.name) {
-          document.cookie = `last_hospital_name=${encodeURIComponent(hospital.name)}; max-age=${60 * 60 * 24 * 30}; path=/; SameSite=Lax`;
-        }
-      } catch { /* cookie set failed — non-fatal */ }
-
+      toast.success(`Welcome, ${staff.firstName}!`);
       navigate('/');
-      toast.success(`Welcome to ${hospital?.name || 'the hospital'}!`);
+
     } catch (error) {
       const status = error.response?.status;
       const data = error.response?.data;
 
-      if (status === 409 && data?.code === 'AMBIGUOUS_USERNAME') {
-        toast.error(
-          data.error || 'This username exists in multiple hospitals. Please include your hospital prefix.'
-        );
+      if (status === 409) {
+        toast.error(data?.error || 'Ambiguous login. Please check your hospital link.');
+      } else if (status === 401) {
+        toast.error('Invalid credentials. Please try again.');
+      } else if (status === 403) {
+        toast.error(data?.error || 'Hospital is suspended. Contact support.');
       } else {
-        toast.error(data?.error || 'Login failed. Please check your credentials.');
+        toast.error(data?.error || 'Login failed. Please try again.');
       }
     } finally {
       setLoading(false);
     }
   };
 
-  // ============ LOADING STATE ============
+  // ✅ Show the loader while fetching hospital data
   if (loadingHospital) {
     return (
-      <div className="login-screen app-container">
-        <div className="login-container">
-          <div style={{ textAlign: 'center', padding: '40px' }}>
-            <div className="spinner" />
-            <p style={{ marginTop: '16px', color: '#6b7280' }}>
-              Loading hospital...
-            </p>
-          </div>
-        </div>
+      <div className="login-screen">
+        <OrbitLoader label="Loading hospital..." />
       </div>
     );
   }
 
-  // ============ NOT FOUND STATE ============
+  // ✅ Show 404 UI if hospital not found
   if (notFound || !hospital) {
     return (
-      <div className="login-screen app-container">
+      <div className="login-screen">
         <div className="login-container" style={{ textAlign: 'center' }}>
-          <span style={{ fontSize: '64px' }}>🏥</span>
-          <h2 style={{ color: '#1a1a2e', marginTop: '12px' }}>
-            Hospital Not Found
-          </h2>
-          <p style={{ color: '#6b7280' }}>
-            The hospital "<code>{hospitalSlug}</code>" doesn't exist or is inactive.
+          <h2 style={{ color: '#ef4444', marginBottom: '16px' }}>🏥 Hospital Not Found</h2>
+          <p style={{ color: '#6b7280', marginBottom: '24px' }}>
+            The hospital link <strong>"{hospitalSlug}"</strong> is invalid or the hospital is suspended.
           </p>
-          <Link
-            to="/login"
-            className="btn btn-primary"
-            style={{
-              display: 'inline-block',
-              marginTop: '16px',
-              textDecoration: 'none',
-              padding: '10px 24px',
-            }}
-          >
-            ← Go to Central Login
+          <Link to="/login" className="btn btn-primary" style={{ display: 'inline-block' }}>
+            Go to Central Login
           </Link>
         </div>
       </div>
     );
   }
 
-  // ============ MAIN RENDER ============
+  // ✅ Once loaded, show the branded login form
   return (
-    <div className="login-screen app-container">
-      <div
-        className="login-container"
-        style={{
-          borderTop: `4px solid ${hospital.primaryColor || '#0f3460'}`,
-        }}
-      >
-        {/* ═══════════════════════════════════════════════
-            UPDATED HEADER — 90px logo, centered, with
-            onError fallback to /logo.png
-            ═══════════════════════════════════════════════ */}
-        <div className="login-header" style={{ textAlign: 'center' }}>
-          <img
-            src={hospital?.logoUrl || '/logo.png'}
-            alt={hospital?.name || 'NexGen EMR'}
-            style={{
-              height: '90px',
-              width: '90px',
-              objectFit: 'contain',
-              margin: '0 auto 16px',
-              display: 'block',
-            }}
-            onError={(e) => { e.target.src = '/logo.png'; }} // Fallback if Cloudinary fails
+    <div className="login-screen">
+      <div className="login-container">
+        <div className="login-header">
+          {/* ✅ Use the hospital's logo, fallback to hospital state, then default */}
+          <img 
+            src={hospital.logoUrl || hospitalLogo || '/logo.png'} 
+            alt={hospital.name || hospitalName || 'Hospital'} 
+            onError={(e) => { e.target.src = '/logo.png'; }}
           />
-          <h1 style={{ margin: 0, color: hospital.primaryColor || '#0f3460' }}>
-            {hospital?.name || 'NexGen EMR'}
-          </h1>
-          <p style={{ color: '#6b7280' }}>
-            {hospital?.city ? `${hospital.city} Branch` : 'Electronic Medical Records'}
-          </p>
+          <h1>{hospital.name || hospitalName || 'Hospital Login'}</h1>
+          <p className="subtitle">{hospital.city ? `${hospital.city} Branch` : 'Electronic Medical Records'}</p>
         </div>
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label>Username or Email</label>
+            <label htmlFor="identifier">Username or Email</label>
             <input
+              id="identifier"
               type="text"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="e.g. caretech-admin or email@domain.com"
+              placeholder="Enter your username or email"
               required
+              autoComplete="username"
               autoFocus
             />
           </div>
+
           <div className="form-group">
-            <label>Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-            />
+            <label htmlFor="password">Password</label>
+            <div className="password-wrapper">
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                required
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowPassword(!showPassword)}
+                tabIndex={-1}
+              >
+                {showPassword ? '🙈' : '👁️'}
+              </button>
+            </div>
           </div>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={loading}
-            style={{
-              background: hospital.primaryColor || '#0f3460',
-              width: '100%',
-            }}
-          >
-            {loading ? 'Authenticating...' : 'Secure Login'}
+
+          <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
+            {loading ? 'Authenticating…' : 'Sign In'}
           </button>
         </form>
 
-        <p
-          style={{
-            textAlign: 'center',
-            marginTop: '16px',
-            fontSize: '13px',
-            color: '#9ca3af',
-          }}
-        >
-          Wrong hospital?{' '}
-          <Link
-            to="/login"
-            style={{ color: hospital.primaryColor || '#0f3460' }}
-          >
-            Go to central login
-          </Link>
-        </p>
+        <div className="login-footer">
+          <p className="login-footer-help">
+            Having trouble? Contact your hospital administrator.
+          </p>
+          <p className="login-footer-platform">
+            Platform operator? <Link to="/platform/login">Sign in here</Link>
+          </p>
+        </div>
       </div>
     </div>
   );

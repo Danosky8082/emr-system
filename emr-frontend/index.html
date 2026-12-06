@@ -1,14 +1,37 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/logo.png" />
-    <link rel="manifest" href="/manifest.json" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NextGen EMR System</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/png" href="/logo.png" /> <!-- 👈 Keep this as the platform logo -->
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NextGen EMR System</title>
+</head>
+
+<body>
+  <div id="root">
+    <!-- ✅ Optional: Add a loading spinner directly in HTML so the screen isn't white -->
+    <div style="display: flex; justify-content: center; align-items: center; height: 100vh; background: #0a1628;">
+      <img src="/logo.png" alt="Loading..." style="width: 80px; animation: pulse 1.5s infinite;" />
+    </div>
+    <style>
+      @keyframes pulse {
+        0% {
+          opacity: 0.5;
+        }
+
+        50% {
+          opacity: 1;
+        }
+
+        100% {
+          opacity: 0.5;
+        }
+      }
+    </style>
+  </div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+
 </html>
