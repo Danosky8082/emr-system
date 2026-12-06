@@ -11,31 +11,50 @@ const NotificationBell = () => {
   const prevIdsRef = useRef(new Set());
 
   useEffect(() => {
+    // ✅ Unlock audio on mount (in case the user didn't click the button)
+    unlockAudio();
+
     const fetchNotifications = async () => {
       try {
         const res = await api.get('/notifications?unreadOnly=true');
-        
-        // ✅ CRITICAL FIX: Ensure it's an array before saving to state
         const data = Array.isArray(res.data) ? res.data : [];
         setNotifications(data);
-        
+
         const newIds = new Set(data.map(n => n.id));
         const hasNew = data.some(n => !prevIdsRef.current.has(n.id));
 
         if (hasNew && prevIdsRef.current.size > 0) {
+          // ✅ Play sound
           playNotificationSound();
+
+          // ✅ Show browser push notification (only if permission granted)
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('🔔 New Alert', {
+              body: data[0]?.message || 'You have a new notification',
+              icon: '/logo.png',
+              tag: 'emr-notification',
+            });
+          }
         }
 
         prevIdsRef.current = newIds;
       } catch (err) {
         console.warn('Notification fetch failed:', err.message);
-        // Fail silently, do not crash the app
       }
     };
 
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 30000);
     return () => clearInterval(interval);
+  }, []);
+
+  // Request browser notification permission on mount (once)
+  useEffect(() => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().then(perm => {
+        console.log('Notification permission:', perm);
+      });
+    }
   }, []);
 
   useEffect(() => {
@@ -60,7 +79,6 @@ const NotificationBell = () => {
     }
   };
 
-  // ✅ CRITICAL FIX: Safe length check
   const unreadCount = Array.isArray(notifications) ? notifications.length : 0;
 
   return (

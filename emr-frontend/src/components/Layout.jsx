@@ -7,6 +7,7 @@ import api from '../api/client';
 import MobileMenu from './MobileMenu';
 import './Layout.css';
 import NotificationBell from './NotificationBell';
+import { unlockAudio } from '../utils/notificationSound';
 
 // ============================================================
 // NAV DROPDOWN — reusable hover-controlled dropdown
@@ -72,6 +73,11 @@ const Layout = () => {
   const [isMobileView, setIsMobileView] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 1400 : false
   );
+
+    // ✅ Unlock audio on mount (for returning users)
+  useEffect(() => {
+    unlockAudio();
+  }, []);
 
   // ============================================================
   // MENU STRUCTURE — drives both desktop nav and mobile menu
@@ -925,10 +931,28 @@ const Layout = () => {
           </>
         )}
 
-        <div className="nav-user">
-          <NotificationBell /> 
+                <div className="nav-user" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <NotificationBell />
+          
           <span>{user?.firstName} {user?.lastName}</span>
           <span className="role-badge">{user?.role}</span>
+          
+          <button
+            onClick={() => {
+              unlockAudio();
+              alert('🔔 Notification sounds enabled for this session!');
+            }}
+            className="btn btn-secondary btn-sm"
+            style={{
+              background: 'rgba(255,255,255,0.15)',
+              color: '#fff',
+              border: '1px solid rgba(255,255,255,0.2)',
+            }}
+            title="Click to enable notification sounds"
+          >
+            🔊
+          </button>
+          
           <button
             onClick={() => {
               if (window.confirm('Switch to another hospital? You will be logged out.')) {
