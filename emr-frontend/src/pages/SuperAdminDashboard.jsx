@@ -470,24 +470,35 @@ const SuperAdminDashboard = () => {
       city: h.city || '',
       state: h.state || '',
       plan: h.plan || 'trial',
+      trialEndsAt: h.trialEndsAt || '',
     });
   };
 
   const handleSaveEdit = async (e) => {
-    e.preventDefault();
-    if (!editingHospital) return;
-    setSavingEdit(true);
-    try {
-      await apiClient.patch(`/platform/hospitals/${editingHospital.id}`, editForm);
-      toast.success('Hospital details updated');
-      setEditingHospital(null);
-      fetchData();
-    } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to save changes');
-    } finally {
-      setSavingEdit(false);
+  e.preventDefault();
+  if (!editingHospital) return;
+  setSavingEdit(true);
+  try {
+    // First update the base fields
+    await apiClient.patch(`/platform/hospitals/${editingHospital.id}`, editForm);
+
+    // Then update the trial end date if set
+    if (editForm.trialEndsAt) {
+      await apiClient.patch(
+        `/platform/hospitals/${editingHospital.id}/trial`,
+        { trialEndsAt: editForm.trialEndsAt }
+      );
     }
-  };
+
+    toast.success('Hospital details updated');
+    setEditingHospital(null);
+    fetchData();
+  } catch (error) {
+    toast.error(error.response?.data?.error || 'Failed to save changes');
+  } finally {
+    setSavingEdit(false);
+  }
+};
 
   // ═══════════════════════════════════════════════════════
   // SOFT DELETE / RESTORE / HARD DELETE
@@ -784,26 +795,26 @@ const SuperAdminDashboard = () => {
   };
 
   const handleRemoveLogo = async () => {
-    if (!selectedHospital) return;
-    if (!window.confirm("Remove this hospital's custom logo?")) return;
+  if (!selectedHospital) return;
+  if (!window.confirm("Remove this hospital's custom logo?")) return;
 
-    try {
-      // ✅ CHANGED: /platform/hospitals/... to /super-admin/hospitals/...
-      await apiClient.patch(`/super-admin/hospitals/${selectedHospital.id}/logo`, {
-        logoUrl: null,
-      });
-      toast.success('Logo removed');
+  try {
+    // ✅ FIXED: use /platform/ (not /super-admin/)
+    await apiClient.patch(`/platform/hospitals/${selectedHospital.id}/logo`, {
+      logoUrl: null,
+    });
+    toast.success('Logo removed');
 
-      setHospitals((prev) =>
-        prev.map((h) =>
-          h.id === selectedHospital.id ? { ...h, logoUrl: null } : h
-        )
-      );
-      setSelectedHospital((prev) => ({ ...prev, logoUrl: null }));
-    } catch (error) {
-      toast.error(error.response?.data?.error || 'Failed to remove logo');
-    }
-  };
+    setHospitals((prev) =>
+      prev.map((h) =>
+        h.id === selectedHospital.id ? { ...h, logoUrl: null } : h
+      )
+    );
+    setSelectedHospital((prev) => ({ ...prev, logoUrl: null }));
+  } catch (error) {
+    toast.error(error.response?.data?.error || 'Failed to remove logo');
+  }
+};
 
   // ═══════════════════════════════════════════════════════
   // HELPERS
@@ -1200,19 +1211,49 @@ const SuperAdminDashboard = () => {
                           )}
 
                           {!isDeleted && (
-                            <button
-                              onClick={() => handleOpenEdit(h)}
-                              title="Edit hospital details"
-                              style={{
-                                background: '#3b82f6', color: 'white', border: 'none',
-                                padding: '4px 10px', borderRadius: '6px',
-                                fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              ✏️ Edit
-                            </button>
-                          )}
+  <button
+    onClick={() => handleOpenEdit(h)}
+    title="Edit hospital details"
+    style={{
+      background: '#3b82f6', color: 'white', border: 'none',
+      padding: '4px 10px', borderRadius: '6px',
+      fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+      whiteSpace: 'nowrap',
+    }}
+  >
+    ✏️ Edit
+  </button>
+)}
+
+{/* ✅ NEW: Extend Trial quick action */}
+{!isDeleted && h.plan === 'trial' && (
+  <button
+    onClick={async () => {
+      const days = prompt('Extend trial by how many days?', '30');
+      if (!days || isNaN(parseInt(days))) return;
+      const newEnd = new Date();
+      newEnd.setDate(newEnd.getDate() + parseInt(days));
+      try {
+        await apiClient.patch(
+          `/platform/hospitals/${h.id}/trial`,
+          { trialEndsAt: newEnd.toISOString() }
+        );
+        toast.success(`Trial extended by ${days} days`);
+        fetchData();
+      } catch {
+        toast.error('Failed to extend trial');
+      }
+    }}
+    style={{
+      background: '#f59e0b', color: 'white', border: 'none',
+      padding: '4px 10px', borderRadius: '6px',
+      fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+      whiteSpace: 'nowrap',
+    }}
+  >
+    ⏰ Extend Trial
+  </button>
+)}
 
                           {!isDeleted && (h.isActive ? (
                             <button
@@ -1583,6 +1624,25 @@ const SuperAdminDashboard = () => {
                     <option value="enterprise">Enterprise</option>
                   </select>
                 </div>
+                <div className="form-group">
+  <label>Trial End Date</label>
+  <input
+    type="datetime-local"
+    value={
+      editForm.trialEndsAt
+        ? new Date(editForm.trialEndsAt).toISOString().slice(0, 16)
+        : ''
+    }
+    onChange={(e) =>
+      setEditForm({ ...editForm, trialEndsAt: e.target.value })
+    }
+  />
+  <small style={{ color: '#6b7280' }}>
+    {editForm.trialEndsAt
+      ? `Trial ends: ${new Date(editForm.trialEndsAt).toLocaleString()}`
+      : 'No trial end date set.'}
+  </small>
+</div>
               </div>
               <div className="modal-footer">
                 <button

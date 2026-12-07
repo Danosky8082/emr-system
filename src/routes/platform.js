@@ -1076,4 +1076,33 @@ router.patch(
   }
 );
 
+// PATCH /api/platform/hospitals/:id/trial
+router.patch(
+  '/hospitals/:id/trial',
+  authenticatePlatform,
+  requirePlatformAdmin,
+  async (req, res) => {
+    try {
+      const { trialEndsAt } = req.body;
+      if (!trialEndsAt) {
+        return res.status(400).json({ error: 'trialEndsAt is required' });
+      }
+      const parsed = new Date(trialEndsAt);
+      if (isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: 'Invalid date format' });
+      }
+      const hospital = await prisma.hospital.update({
+        where: { id: req.params.id },
+        data: { trialEndsAt: parsed },
+      });
+      res.json({ success: true, trialEndsAt: hospital.trialEndsAt });
+    } catch (err) {
+      if (err.code === 'P2025') {
+        return res.status(404).json({ error: 'Hospital not found' });
+      }
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
 module.exports = router;
