@@ -11,8 +11,6 @@ import { initAudio } from '../utils/notificationSound';
 
 // ============================================================
 // NAV DROPDOWN — reusable hover-controlled dropdown
-// Opens on mouseenter, closes on mouseleave after a grace period
-// so the pointer can travel from the trigger into the panel.
 // ============================================================
 const NavDropdown = ({ label, children, contentClassName = '' }) => {
   const [open, setOpen] = useState(false);
@@ -74,15 +72,32 @@ const Layout = () => {
     typeof window !== 'undefined' ? window.innerWidth < 1400 : false
   );
 
-    
+  // ============================================================
+  // AUTO-UNLOCK AUDIO ON FIRST USER INTERACTION
+  // This fires on any click anywhere on the page after a refresh.
+  // ============================================================
+  useEffect(() => {
+    const unlock = () => {
+      initAudio();
+      document.removeEventListener('click', unlock);
+      document.removeEventListener('keydown', unlock);
+      document.removeEventListener('touchstart', unlock);
+    };
+    document.addEventListener('click', unlock);
+    document.addEventListener('keydown', unlock);
+    document.addEventListener('touchstart', unlock);
+    return () => {
+      document.removeEventListener('click', unlock);
+      document.removeEventListener('keydown', unlock);
+      document.removeEventListener('touchstart', unlock);
+    };
+  }, []);
 
   // ============================================================
-  // MENU STRUCTURE — drives both desktop nav and mobile menu
+  // MENU STRUCTURE
   // ============================================================
   const menuStructure = {
-    '📊 Dashboard': [
-      { path: '/', label: 'Dashboard' }
-    ],
+    '📊 Dashboard': [{ path: '/', label: 'Dashboard' }],
     '👤 Patients': [
       { path: '/patients', label: 'All Patients' },
       { path: '/patient-intake', label: 'Patient Intake' },
@@ -118,21 +133,11 @@ const Layout = () => {
       { path: '/radiology-patients', label: 'Patient List' },
       { path: '/radiology-dashboard', label: 'Radiology Dashboard' },
     ],
-    '🦷 Dental': [
-      { path: '/dental', label: '🦷 Dental Clinic' },
-    ],
-    '👁️ Optometry': [
-      { path: '/optometry', label: '👁️ Eye Clinic' },
-    ],
-    '👶 Paediatrics': [
-      { path: '/paediatric', label: '👶 Paediatric Patients' },
-    ],
-    '🏥 Surgery': [
-      { path: '/surgery', label: '🏥 Surgery Patients' },
-    ],
-    '🧠 Psychiatry': [
-      { path: '/psychiatry', label: '🧠 Psychiatry Patients' },
-    ],
+    '🦷 Dental': [{ path: '/dental', label: '🦷 Dental Clinic' }],
+    '👁️ Optometry': [{ path: '/optometry', label: '👁️ Eye Clinic' }],
+    '👶 Paediatrics': [{ path: '/paediatric', label: '👶 Paediatric Patients' }],
+    '🏥 Surgery': [{ path: '/surgery', label: '🏥 Surgery Patients' }],
+    '🧠 Psychiatry': [{ path: '/psychiatry', label: '🧠 Psychiatry Patients' }],
     '💰 Finance': [
       { path: '/billing', label: 'Billing' },
       { path: '/billing-officer', label: 'Billing Desk' },
@@ -233,7 +238,7 @@ const Layout = () => {
   }, [user]);
 
   // ============================================================
-  // VIEWPORT TRACKING — swap between desktop nav and mobile menu
+  // VIEWPORT TRACKING
   // ============================================================
   useEffect(() => {
     const handleResize = () => {
@@ -408,7 +413,7 @@ const Layout = () => {
   }, [user, location.pathname, navigate]);
 
   // ============================================================
-  // HELPER: Render a set of menu items as NavLinks
+  // HELPER: Render dropdown items
   // ============================================================
   const renderDropdownItems = (items) => {
     return items
@@ -425,14 +430,14 @@ const Layout = () => {
   };
 
   // ============================================================
-  // RENDER NAV — desktop only (mobile uses MobileMenu)
+  // RENDER NAV
   // ============================================================
   const renderNav = () => {
     if (loadingPermissions) {
       return <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.9rem' }}>Loading menu...</span>;
     }
 
-    // SuperAdmin — simple
+    // SuperAdmin
     if (user?.role === 'SuperAdmin') {
       return (
         <>
@@ -460,7 +465,7 @@ const Layout = () => {
       );
     }
 
-    // Admin / ITAdmin — CONSOLIDATED 6-item nav
+    // Admin / ITAdmin
     if (['Admin', 'ITAdmin'].includes(user?.role)) {
       const moreGroups = [
         { key: '🔬 Lab', title: '🔬 Laboratory' },
@@ -477,17 +482,14 @@ const Layout = () => {
 
       return (
         <>
-          {/* Dashboard — direct link */}
           <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             📊 Dashboard
           </NavLink>
 
-          {/* Patients */}
           <NavDropdown label="👤 Patients">
             {renderDropdownItems(menuStructure['👤 Patients'])}
           </NavDropdown>
 
-          {/* Clinical — includes Maternity */}
           <NavDropdown label="👨‍⚕️ Clinical">
             {renderDropdownItems(menuStructure['👨‍⚕️ Clinical'])}
             <div className="dropdown-divider" />
@@ -495,38 +497,35 @@ const Layout = () => {
             {renderDropdownItems(menuStructure['🤰 Maternity'])}
           </NavDropdown>
 
-          {/* Pharmacy */}
           <NavDropdown label="💊 Pharmacy">
             {renderDropdownItems(menuStructure['💊 Pharmacy'])}
           </NavDropdown>
 
-          {/* Finance */}
           <NavDropdown label="💰 Finance">
             {renderDropdownItems(menuStructure['💰 Finance'])}
           </NavDropdown>
 
-          {/* More — everything else */}
-<NavDropdown label="⋯ More" contentClassName="dropdown-content-tall">
-  {moreGroups.map((group, idx) => {
-    const items = (menuStructure[group.key] || []).filter((i) => canAccess(i.path));
-    if (items.length === 0) return null;
-    return (
-      <div key={group.key}>
-        {idx > 0 && <div className="dropdown-divider" />}
-        <div className="dropdown-section-title">{group.title}</div>
-        {items.map((item) => (
-          <NavLink
-            key={item.path}
-            to={item.path}
-            className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-          >
-            {item.label}
-          </NavLink>
-        ))}
-      </div>
-    );
-  })}
-</NavDropdown>
+          <NavDropdown label="⋯ More" contentClassName="dropdown-content-tall">
+            {moreGroups.map((group, idx) => {
+              const items = (menuStructure[group.key] || []).filter((i) => canAccess(i.path));
+              if (items.length === 0) return null;
+              return (
+                <div key={group.key}>
+                  {idx > 0 && <div className="dropdown-divider" />}
+                  <div className="dropdown-section-title">{group.title}</div>
+                  {items.map((item) => (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                    >
+                      {item.label}
+                    </NavLink>
+                  ))}
+                </div>
+              );
+            })}
+          </NavDropdown>
         </>
       );
     }
@@ -647,14 +646,12 @@ const Layout = () => {
     }
 
     // Doctor
-        // Doctor
     if (user?.role === 'Doctor') {
       return (
         <>
           <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Dashboard</NavLink>
           <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 Patients</NavLink>
           
-          {/* ✅ Only show Maternity if the Doctor has the specific permissions */}
           {(permissions?.antenatal || permissions?.laborAndDelivery) && (
             <NavDropdown label="🤱 Maternity">
               {permissions?.antenatal && (
@@ -831,9 +828,10 @@ const Layout = () => {
     );
   };
 
-    const handleLogout = () => {
-    // Capture the current hospital slug BEFORE we wipe localStorage,
-    // so we can send the user back to the SAME branded login page.
+  // ============================================================
+  // LOGOUT HANDLER
+  // ============================================================
+  const handleLogout = () => {
     let slugForRedirect = null;
     try {
       const savedHospital = localStorage.getItem('emr_hospital');
@@ -843,7 +841,6 @@ const Layout = () => {
     } catch {
       slugForRedirect = null;
     }
-    // Fallback: use the tenant context if localStorage was already cleared
     if (!slugForRedirect && hospital?.slug) {
       slugForRedirect = hospital.slug;
     }
@@ -869,15 +866,13 @@ const Layout = () => {
     clearTenant();
     logout();
 
-    // Redirect to the branded login for the hospital we came from.
-    // Only fall back to /login if we genuinely don't know the slug
-    // (e.g., user logged in via central login with no hospital context).
     if (slugForRedirect) {
       navigate(`/h/${slugForRedirect}/login`, { replace: true });
     } else {
       navigate('/login', { replace: true });
     }
   };
+
   const menuGroupsForMobile = Object.entries(menuStructure).map(
     ([title, items]) => ({
       title: title.replace(/^[^\w]+\s*/, '') || title,
@@ -904,11 +899,7 @@ const Layout = () => {
             src={hospitalLogo || '/logo.png'}
             alt={hospitalName || 'NexGen EMR'}
             className="unique-logo"
-            style={{
-              height: '38px',
-              width: '38px',
-              objectFit: 'contain',
-            }}
+            style={{ height: '38px', width: '38px', objectFit: 'contain' }}
           />
           <span>{hospitalName || 'NexGen EMR'}</span>
         </div>
@@ -916,7 +907,6 @@ const Layout = () => {
         {!isMobileView && (
           <>
             <div className="nav-menu">{renderNav()}</div>
-
             <div className="nav-search">
               <input
                 type="text"
@@ -928,54 +918,34 @@ const Layout = () => {
           </>
         )}
 
-                <div className="nav-user" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="nav-user" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <NotificationBell />
           
           <span>{user?.firstName} {user?.lastName}</span>
           <span className="role-badge">{user?.role}</span>
           
+          {/* ✅ Enable Alerts — kept for explicit user action */}
           <button
-  onClick={() => {
-    initAudio();
-    alert('🔔 Notification sounds enabled for this session!');
-  }}
-  style={{
-    background: 'rgba(255,255,255,0.1)',
-    border: '1px solid rgba(255,255,255,0.3)',
-    color: 'white',
-    borderRadius: '6px',
-    padding: '4px 10px',
-    fontSize: '12px',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '4px',
-  }}
-  title="Enable notification sounds"
->
-  🔊 Enable
-</button>
-
-<button
-  onClick={() => {
-    initAudio();
-    setTimeout(() => {
-      const { playNotificationSound } = require('../utils/notificationSound');
-      playNotificationSound();
-    }, 100);
-  }}
-  style={{
-    background: 'rgba(239,68,68,0.2)',
-    border: '1px solid #ef4444',
-    color: '#fff',
-    borderRadius: '6px',
-    padding: '4px 10px',
-    fontSize: '12px',
-    cursor: 'pointer',
-  }}
->
-  🔔 Test Chime
-</button>
+            onClick={() => {
+              initAudio();
+              alert('🔔 Notification sounds enabled for this session!');
+            }}
+            style={{
+              background: 'rgba(255,255,255,0.1)',
+              border: '1px solid rgba(255,255,255,0.3)',
+              color: 'white',
+              borderRadius: '6px',
+              padding: '4px 10px',
+              fontSize: '12px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
+            title="Enable notification sounds"
+          >
+            🔊 Enable
+          </button>
 
           <button
             onClick={() => navigate('/change-password')}
