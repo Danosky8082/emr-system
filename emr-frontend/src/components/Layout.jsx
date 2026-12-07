@@ -956,6 +956,27 @@ const Layout = () => {
   🔊 Enable
 </button>
 
+<button
+  onClick={() => {
+    initAudio();
+    setTimeout(() => {
+      const { playNotificationSound } = require('../utils/notificationSound');
+      playNotificationSound();
+    }, 100);
+  }}
+  style={{
+    background: 'rgba(239,68,68,0.2)',
+    border: '1px solid #ef4444',
+    color: '#fff',
+    borderRadius: '6px',
+    padding: '4px 10px',
+    fontSize: '12px',
+    cursor: 'pointer',
+  }}
+>
+  🔔 Test Chime
+</button>
+
           <button
             onClick={() => navigate('/change-password')}
             className="btn btn-secondary btn-sm"

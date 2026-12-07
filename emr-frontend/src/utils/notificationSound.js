@@ -1,76 +1,71 @@
 // src/utils/notificationSound.js
 
 let audioCtx = null;
-let initialized = false;
 
-/**
- * Call this ONLY from a real click handler.
- * It creates the AudioContext for the first time.
- * Browsers will accept this because it's inside a user gesture.
- */
 export const initAudio = () => {
-  if (initialized) return;
+  if (audioCtx) {
+    console.log('🔓 Audio already initialized, state:', audioCtx.state);
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return;
+  }
+  
   try {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     audioCtx = new AudioContext();
-    
-    // Play a silent tone to "warm up" the context (this is the trick)
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    gain.gain.value = 0;
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start();
-    osc.stop(audioCtx.currentTime + 0.001);
-    
-    initialized = true;
-    console.log('🔓 Audio initialized, state:', audioCtx.state);
+    audioCtx.resume().then(() => {
+      console.log('🔓 Audio context created. State:', audioCtx.state);
+    }).catch(err => console.warn('Resume failed:', err));
   } catch (e) {
-    console.warn('Audio init failed:', e);
+    console.error('❌ AudioContext creation failed:', e);
   }
 };
 
-export const unlockAudio = initAudio; // Alias for backward compatibility
-
 export const playNotificationSound = () => {
+  console.log('🔔 playNotificationSound called. audioCtx:', audioCtx ? audioCtx.state : 'null');
+  
   if (!audioCtx) {
-    console.warn('🔕 Audio not initialized yet. Click 🔊 to enable sounds.');
+    console.warn('❌ Cannot play sound: AudioContext is null. Did you call initAudio()?');
     return;
   }
 
-  try {
-    // Try to resume if suspended
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume().then(() => playChime());
-    } else {
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().then(() => {
+      console.log('🔓 Resumed audio context, playing chime now');
       playChime();
-    }
-  } catch (e) {
-    console.warn('Sound error:', e);
+    }).catch(err => console.error('❌ Resume failed:', err));
+  } else {
+    playChime();
   }
 };
 
 function playChime() {
-  if (!audioCtx) return;
   try {
-    const now = audioCtx.currentTime;
+    const ctx = audioCtx;
+    const now = ctx.currentTime;
+    console.log('🔔 playChime() executing. Sample rate:', ctx.sampleRate);
 
-    // Play two tones: high then low
-    [{ f: 880, s: 0 }, { f: 660, s: 0.15 }].forEach(({ f, s }) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
+    // Play a louder, longer chime
+    [880, 660].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
       osc.type = 'sine';
-      osc.frequency.value = f;
-      gain.gain.setValueAtTime(0, now + s);
-      gain.gain.linearRampToValueAtTime(0.5, now + s + 0.01);
-      gain.gain.linearRampToValueAtTime(0, now + s + 0.2);
+      osc.frequency.value = freq;
+      
+      // Set volume to maximum (1.0)
+      gain.gain.setValueAtTime(0, now + (i * 0.2));
+      gain.gain.linearRampToValueAtTime(1.0, now + (i * 0.2) + 0.05);
+      gain.gain.linearRampToValueAtTime(0, now + (i * 0.2) + 0.4);
+      
       osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + s);
-      osc.stop(now + s + 0.25);
+      gain.connect(ctx.destination);
+      
+      osc.start(now + (i * 0.2));
+      osc.stop(now + (i * 0.2) + 0.5);
+      
+      console.log(`  🎵 Playing tone ${freq}Hz at ${(now + (i * 0.2)).toFixed(2)}s`);
     });
-    console.log('🔔 Chime played at', now.toFixed(2));
   } catch (e) {
-    console.warn('playChime error:', e);
+    console.error('❌ playChime error:', e);
   }
 }
