@@ -74,7 +74,6 @@ const Layout = () => {
 
   // ============================================================
   // AUTO-UNLOCK AUDIO ON FIRST USER INTERACTION
-  // This fires on any click anywhere on the page after a refresh.
   // ============================================================
   useEffect(() => {
     const unlock = () => {
@@ -110,6 +109,8 @@ const Layout = () => {
     '🤰 Maternity': [
       { path: '/antenatal', label: 'Antenatal Care' },
       { path: '/labor-delivery', label: '🤱 Labor & Delivery' },
+      // ✅ NEW
+      { path: '/partograph', label: '📊 Labor Partograph' },
     ],
     '👨‍⚕️ Clinical': [
       { path: '/appointments', label: 'Appointments' },
@@ -139,6 +140,10 @@ const Layout = () => {
     '👶 Paediatrics': [{ path: '/paediatric', label: '👶 Paediatric Patients' }],
     '🏥 Surgery': [{ path: '/surgery', label: '🏥 Surgery Patients' }],
     '🧠 Psychiatry': [{ path: '/psychiatry', label: '🧠 Psychiatry Patients' }],
+    // ✅ NEW: HIV/ART & Oncology
+    '🦠 HIV / ART': [{ path: '/hiv', label: '🦠 HIV / ART Tracking' }],
+    '📊 Partograph': [{ path: '/partograph', label: '📊 Labor Partograph' }],
+    '🩺 Oncology': [{ path: '/oncology', label: '🩺 Oncology' }],
     '💰 Finance': [
       { path: '/billing', label: 'Billing' },
       { path: '/billing-officer', label: 'Billing Desk' },
@@ -215,6 +220,10 @@ const Layout = () => {
     '/staff-activity': 'staffActivity',
     '/permissions': 'staff',
     '/capabilities': 'staff',
+    // ✅ NEW
+    '/hiv': 'hiv',
+    '/partograph': 'laborAndDelivery', // Reuse existing permission
+    '/oncology': 'oncology',
   };
 
   // ============================================================
@@ -361,6 +370,26 @@ const Layout = () => {
       return permissions?.['archivedPatientsView'] === true;
     }
 
+    // ✅ NEW: HIV / ART
+    if (path === '/hiv') {
+      const allowedRoles = ['Doctor', 'Nurse', 'Midwife', 'Paediatrician', 'HIVClinician'];
+      if (allowedRoles.includes(user?.role)) return true;
+      return permissions?.['hiv'] === true;
+    }
+
+    // ✅ NEW: Partograph — reuses laborAndDelivery permission + maternity roles
+    if (path === '/partograph') {
+      const allowedRoles = ['Obstetrician', 'Midwife', 'Nurse', 'Doctor'];
+      if (allowedRoles.includes(user?.role)) return true;
+      return permissions?.['laborAndDelivery'] === true;
+    }
+
+    // ✅ NEW: Oncology
+    if (path === '/oncology') {
+      if (user?.role === 'Oncologist') return true;
+      return permissions?.['oncology'] === true;
+    }
+
     if (path === '/') return true;
     if (loadingPermissions) return false;
     if (!permissions) return false;
@@ -409,6 +438,14 @@ const Layout = () => {
       } else if (user?.role === 'Receptionist' && location.pathname === '/') {
         sessionStorage.setItem('hasRedirected', 'true');
         navigate('/patients');
+      }
+      // ✅ NEW: auto-redirect new specialities to their home page
+      else if (user?.role === 'Oncologist' && location.pathname === '/') {
+        sessionStorage.setItem('hasRedirected', 'true');
+        navigate('/oncology');
+      } else if (user?.role === 'HIVClinician' && location.pathname === '/') {
+        sessionStorage.setItem('hasRedirected', 'true');
+        navigate('/hiv');
       }
     }
   }, [user, location.pathname, navigate]);
@@ -476,6 +513,10 @@ const Layout = () => {
         { key: '👶 Paediatrics', title: '👶 Paediatrics' },
         { key: '🏥 Surgery', title: '🏥 Surgery' },
         { key: '🧠 Psychiatry', title: '🧠 Psychiatry' },
+        // ✅ NEW: new specialities in "More"
+        { key: '🦠 HIV / ART', title: '🦠 HIV / ART' },
+        { key: '📊 Partograph', title: '📊 Partograph' },
+        { key: '🩺 Oncology', title: '🩺 Oncology' },
         { key: '👔 HR', title: '👔 HR' },
         { key: '🔐 Admin', title: '🔐 Admin' },
         { key: '🚑 Portal', title: '🚑 Portal' },
@@ -533,19 +574,21 @@ const Layout = () => {
 
     // Paediatrician
     if (user?.role === 'Paediatrician') {
-  return (
-    <>
-      <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Dashboard</NavLink>
-      <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 Patients</NavLink>
-      <NavDropdown label="👶 Paediatrics">
-        <NavLink to="/paediatric" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👶 Paediatric Patients</NavLink>
-        <NavLink to="/immunization-reminders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💉 Immunization Reminders</NavLink>
-        <NavLink to="/appointments" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📅 Appointments</NavLink>
-      </NavDropdown>
-      <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
-    </>
-  );
-}
+      return (
+        <>
+          <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Dashboard</NavLink>
+          <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 Patients</NavLink>
+          <NavDropdown label="👶 Paediatrics">
+            <NavLink to="/paediatric" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👶 Paediatric Patients</NavLink>
+            <NavLink to="/immunization-reminders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💉 Immunization Reminders</NavLink>
+            {/* ✅ NEW: Paediatric ART */}
+            <NavLink to="/hiv" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🦠 HIV / ART</NavLink>
+            <NavLink to="/appointments" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📅 Appointments</NavLink>
+          </NavDropdown>
+          <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
+        </>
+      );
+    }
 
     // Surgeon
     if (user?.role === 'Surgeon') {
@@ -555,6 +598,8 @@ const Layout = () => {
           <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 Patients</NavLink>
           <NavDropdown label="🏥 Surgery">
             <NavLink to="/surgery" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🏥 Surgery Patients</NavLink>
+            {/* ✅ NEW: Oncologic surgery */}
+            <NavLink to="/oncology" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🩺 Oncology</NavLink>
             <NavLink to="/appointments" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📅 Appointments</NavLink>
           </NavDropdown>
           <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
@@ -616,6 +661,8 @@ const Layout = () => {
           <NavDropdown label="🤱 Maternity">
             <NavLink to="/antenatal" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤰 Antenatal Care</NavLink>
             <NavLink to="/labor-delivery" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤱 Labor & Delivery</NavLink>
+            {/* ✅ NEW: Partograph belongs with L&D */}
+            <NavLink to="/partograph" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Partograph</NavLink>
           </NavDropdown>
           <NavDropdown label="👨‍⚕️ Clinical">
             <NavLink to="/appointments" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📅 Appointments</NavLink>
@@ -637,13 +684,17 @@ const Layout = () => {
           <NavDropdown label="🤱 Maternity">
             <NavLink to="/antenatal" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤰 Antenatal Care</NavLink>
             <NavLink to="/labor-delivery" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤱 Labor & Delivery</NavLink>
+            {/* ✅ NEW: Partograph */}
+            <NavLink to="/partograph" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Partograph</NavLink>
           </NavDropdown>
           <NavDropdown label="📋 Records">
-    <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 All Patients</NavLink>
-    <NavLink to="/immunization-reminders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💉 Immunization Reminders</NavLink>
-    <NavLink to="/queue" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🏥 Queue</NavLink>
-    <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
-  </NavDropdown>
+            <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 All Patients</NavLink>
+            <NavLink to="/immunization-reminders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💉 Immunization Reminders</NavLink>
+            {/* ✅ NEW: HIV/ART */}
+            <NavLink to="/hiv" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🦠 HIV / ART</NavLink>
+            <NavLink to="/queue" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🏥 Queue</NavLink>
+            <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
+          </NavDropdown>
         </>
       );
     }
@@ -654,7 +705,7 @@ const Layout = () => {
         <>
           <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Dashboard</NavLink>
           <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 Patients</NavLink>
-          
+
           {(permissions?.antenatal || permissions?.laborAndDelivery) && (
             <NavDropdown label="🤱 Maternity">
               {permissions?.antenatal && (
@@ -663,17 +714,23 @@ const Layout = () => {
               {permissions?.laborAndDelivery && (
                 <NavLink to="/labor-delivery" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤱 Labor & Delivery</NavLink>
               )}
+              {/* ✅ NEW: Partograph */}
+              {permissions?.laborAndDelivery && (
+                <NavLink to="/partograph" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Partograph</NavLink>
+              )}
             </NavDropdown>
           )}
 
-           <NavDropdown label="👨‍⚕️ Clinical">
-    <NavLink to="/appointments" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📅 Appointments</NavLink>
-    <NavLink to="/prescriptions" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💊 Prescriptions</NavLink>
-    <NavLink to="/lab-orders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🔬 Lab Orders</NavLink>
-    <NavLink to="/immunization-reminders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💉 Immunization Reminders</NavLink>
-    <NavLink to="/doctor-dashboard" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👨‍⚕️ My Patients</NavLink>
-    <NavLink to="/doctor-queue" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🏥 My Queue</NavLink>
-  </NavDropdown>
+          <NavDropdown label="👨‍⚕️ Clinical">
+            <NavLink to="/appointments" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📅 Appointments</NavLink>
+            <NavLink to="/prescriptions" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💊 Prescriptions</NavLink>
+            <NavLink to="/lab-orders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🔬 Lab Orders</NavLink>
+            <NavLink to="/immunization-reminders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💉 Immunization Reminders</NavLink>
+            {/* ✅ NEW: HIV/ART */}
+            <NavLink to="/hiv" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🦠 HIV / ART</NavLink>
+            <NavLink to="/doctor-dashboard" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👨‍⚕️ My Patients</NavLink>
+            <NavLink to="/doctor-queue" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🏥 My Queue</NavLink>
+          </NavDropdown>
           <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
         </>
       );
@@ -681,23 +738,27 @@ const Layout = () => {
 
     // Nurse
     if (user?.role === 'Nurse') {
-  return (
-    <>
-      <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Dashboard</NavLink>
-      <NavLink to="/nurse-dashboard" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👩‍⚕️ My Patients</NavLink>
-      <NavDropdown label="🤱 Maternity">
-        <NavLink to="/antenatal" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤰 Antenatal Care</NavLink>
-        <NavLink to="/labor-delivery" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤱 Labor & Delivery</NavLink>
-      </NavDropdown>
-      <NavDropdown label="📋 Records">
-        <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 All Patients</NavLink>
-        <NavLink to="/immunization-reminders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💉 Immunization Reminders</NavLink>
-        <NavLink to="/queue" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🏥 Queue</NavLink>
-        <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
-      </NavDropdown>
-    </>
-  );
-}
+      return (
+        <>
+          <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Dashboard</NavLink>
+          <NavLink to="/nurse-dashboard" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👩‍⚕️ My Patients</NavLink>
+          <NavDropdown label="🤱 Maternity">
+            <NavLink to="/antenatal" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤰 Antenatal Care</NavLink>
+            <NavLink to="/labor-delivery" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🤱 Labor & Delivery</NavLink>
+            {/* ✅ NEW: Partograph */}
+            <NavLink to="/partograph" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Partograph</NavLink>
+          </NavDropdown>
+          <NavDropdown label="📋 Records">
+            <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 All Patients</NavLink>
+            <NavLink to="/immunization-reminders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💉 Immunization Reminders</NavLink>
+            {/* ✅ NEW: HIV/ART */}
+            <NavLink to="/hiv" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🦠 HIV / ART</NavLink>
+            <NavLink to="/queue" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🏥 Queue</NavLink>
+            <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
+          </NavDropdown>
+        </>
+      );
+    }
 
     // Receptionist
     if (user?.role === 'Receptionist') {
@@ -825,6 +886,40 @@ const Layout = () => {
       );
     }
 
+    // ✅ NEW: Oncologist dedicated nav
+    if (user?.role === 'Oncologist') {
+      return (
+        <>
+          <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Dashboard</NavLink>
+          <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 Patients</NavLink>
+          <NavDropdown label="🩺 Oncology">
+            <NavLink to="/oncology" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🩺 Oncology</NavLink>
+            <NavLink to="/appointments" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📅 Appointments</NavLink>
+            <NavLink to="/prescriptions" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💊 Prescriptions</NavLink>
+            <NavLink to="/lab-orders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🔬 Lab Orders</NavLink>
+          </NavDropdown>
+          <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
+        </>
+      );
+    }
+
+    // ✅ NEW: HIV Clinician dedicated nav
+    if (user?.role === 'HIVClinician') {
+      return (
+        <>
+          <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📊 Dashboard</NavLink>
+          <NavLink to="/patients" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>👤 Patients</NavLink>
+          <NavDropdown label="🦠 HIV / ART">
+            <NavLink to="/hiv" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🦠 HIV / ART</NavLink>
+            <NavLink to="/appointments" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📅 Appointments</NavLink>
+            <NavLink to="/prescriptions" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>💊 Prescriptions</NavLink>
+            <NavLink to="/lab-orders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>🔬 Lab Orders</NavLink>
+          </NavDropdown>
+          <NavLink to="/archived-patients-view" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>📦 Archived (View)</NavLink>
+        </>
+      );
+    }
+
     // Fallback
     return (
       <>
@@ -925,11 +1020,10 @@ const Layout = () => {
 
         <div className="nav-user" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <NotificationBell />
-          
+
           <span>{user?.firstName} {user?.lastName}</span>
           <span className="role-badge">{user?.role}</span>
-          
-          {/* ✅ Enable Alerts — kept for explicit user action */}
+
           <button
             onClick={() => {
               initAudio();

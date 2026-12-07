@@ -66,6 +66,9 @@ import StaffActivity from './pages/StaffActivity';
 import ManageCapabilities from './pages/ManageCapabilities';
 import ManageStaffIdTemplate from './pages/ManageStaffIdTemplate';
 import UpcomingVaccinations from './pages/UpcomingVaccinations';
+import HIVDashboard from './pages/HIVDashboard';
+import PartographPage from './pages/PartographPage';
+import OncologyDashboard from './pages/OncologyDashboard'
 
 // ============ PATIENT PORTAL IMPORTS ============
 import PatientLogin from './pages/PatientLogin';
@@ -160,6 +163,9 @@ const AppContent = () => {
           <Route path="archived-patients" element={<ArchivedPatients />} />
           <Route path="archived-patients-view" element={<ArchivedPatientsView />} />
           <Route path="immunization-reminders" element={<UpcomingVaccinations />} />
+          <Route path="hiv" element={<HIVDashboard />} />
+          <Route path="partograph" element={<PartographPage />} />
+          <Route path="oncology" element={<OncologyDashboard />} />
 
           {/* Maternity */}
           <Route path="antenatal" element={<AntenatalDashboard />} />

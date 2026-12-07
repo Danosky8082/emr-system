@@ -110,6 +110,9 @@ model Hospital {
   GrowthRecord          GrowthRecord[]
   Milestone             Milestone[]
   OptometryExam         OptometryExam[]
+  HIVRecord             HIVRecord[]
+  PartographEntry       PartographEntry[]
+  OncologyRecord        OncologyRecord[]
 
   // ── Soft delete (added for platform delete safety) ──
   deletedAt    DateTime?
@@ -120,6 +123,7 @@ model Hospital {
   StaffIdTemplate StaffIdTemplate?
   Training        trainings[]
   dentalRecords   DentalRecord[]
+  hivrecords      HIVRecord[]
 }
 
 model StaffIdTemplate {
@@ -771,6 +775,9 @@ model Patient {
   Milestone             Milestone[]
   DentalRecord          DentalRecord[]
   OptometryExam         OptometryExam[]
+  HIVRecord             HIVRecord[]
+  PartographEntry       PartographEntry[]
+  OncologyRecord        OncologyRecord[] 
 
   @@unique([tenantId, hospitalId])
   @@unique([tenantId, email])
@@ -1840,4 +1847,91 @@ model OptometryExam {
   Patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, patientId])
+}
+
+model HIVRecord {
+  id               String    @id @default(cuid())
+  tenantId         String
+  patientId        String
+  enrollmentDate   DateTime  @default(now())
+  artStartDate     DateTime?
+  artRegimen       String? // "TDF/3TC/DTG", "AZT/3TC/NVP", etc.
+  viralLoad        Float? // copies/mL
+  viralLoadDate    DateTime?
+  cd4Count         Int? // cells/mm³
+  cd4Date          DateTime?
+  adherencePercent Float? // 0-100
+  adherenceDate    DateTime?
+  whoStage         Int? // 1-4
+  tbStatus         String? // "Screened - Negative", "On TB Treatment", "Suspected"
+  status           String    @default("On ART") // "On ART", "Transferred Out", "Lost to Follow-up", "Deceased"
+  notes            String?
+  recordedById     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  Tenant  Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, patientId])
+  @@index([tenantId, status])
+}
+
+model PartographEntry {
+  id              String   @id @default(cuid())
+  tenantId        String
+  pregnancyId     String
+  recordedAt      DateTime @default(now())
+  hoursSinceStart Float    // Hours since labor start
+  cervixDilation  Int?     // cm (0-10)
+  fetalHeadStation Int?    // -3 to +3
+  contractionsPer10Min Int? // number of contractions in 10 minutes
+  contractionDurationSec Int? // average duration in seconds
+  fetalHeartRate  Int?     // bpm
+  maternalPulse   Int?     // bpm
+  maternalBP      String?  // "120/80"
+  temperature     Float?   // °C
+  urineProtein    String?  // "Negative", "+", "++", "+++"
+  urineAcetone    String?
+  urineVolume     Int?     // mL
+  drugs           String?
+  notes           String?
+  recordedById    String?
+  createdAt       DateTime @default(now())
+
+  Tenant          Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Pregnancy       Pregnancy @relation(fields: [pregnancyId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, pregnancyId])
+}
+
+model OncologyRecord {
+  id                String   @id @default(cuid())
+  tenantId          String
+  patientId         String
+  cancerType        String   // "Breast", "Prostate", "Colorectal", "Cervical", "Lung", "Lymphoma", etc.
+  diagnosisDate     DateTime @default(now())
+  tStage            String?  // "T1", "T2", "T3", "T4"
+  nStage            String?  // "N0", "N1", "N2", "N3"
+  mStage            String?  // "M0", "M1"
+  overallStage      String?  // "Stage I", "Stage II", etc.
+  histology         String?
+  treatmentPlan     String?
+  chemoProtocol     String?  // "AC-T", "FOLFOX", "CHOP", "R-CHOP", "Carboplatin-Paclitaxel"
+  chemoStartDate    DateTime?
+  chemoCycle        Int?
+  chemoCycleTotal   Int?
+  lastChemoDate     DateTime?
+  response          String?  // "Complete Response", "Partial Response", "Stable Disease", "Progressive Disease"
+  notes             String?
+  status            String   @default("Active") // "Active", "In Remission", "Deceased"
+  recordedById      String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  Tenant            Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Patient           Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, patientId])
+  @@index([tenantId, cancerType])
 }

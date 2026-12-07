@@ -14496,6 +14496,260 @@ app.get('/api/optometry/prescription/:examId', authenticate, async (req, res) =>
   }
 });
 
+// ============================================================
+// HIV / ART TRACKING
+// ============================================================
+app.get('/api/hiv/patients', authenticate, authorize('Admin', 'Doctor', 'Nurse', 'Records', 'ITAdmin'), async (req, res) => {
+  try {
+    const records = await req.db.hIVRecord.findMany({
+      where: { tenantId: req.tenantId },
+      include: { Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } } },
+      orderBy: { updatedAt: 'desc' },
+    });
+    res.json(records);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/hiv/patient/:patientId', authenticate, async (req, res) => {
+  try {
+    const records = await req.db.hIVRecord.findMany({
+      where: { patientId: req.params.patientId, tenantId: req.tenantId },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json(records);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/hiv/record', authenticate, authorize('Admin', 'Doctor', 'Nurse'), async (req, res) => {
+  try {
+    const {
+      patientId, enrollmentDate, artStartDate, artRegimen,
+      viralLoad, viralLoadDate, cd4Count, cd4Date,
+      adherencePercent, adherenceDate, whoStage, tbStatus, status, notes,
+    } = req.body;
+    if (!patientId) return res.status(400).json({ error: 'Patient ID required' });
+
+    const record = await req.db.hIVRecord.create({
+      data: {
+        tenantId: req.tenantId,
+        patientId,
+        enrollmentDate: enrollmentDate ? new Date(enrollmentDate) : new Date(),
+        artStartDate: artStartDate ? new Date(artStartDate) : null,
+        artRegimen: artRegimen || null,
+        viralLoad: viralLoad ? parseFloat(viralLoad) : null,
+        viralLoadDate: viralLoadDate ? new Date(viralLoadDate) : null,
+        cd4Count: cd4Count ? parseInt(cd4Count) : null,
+        cd4Date: cd4Date ? new Date(cd4Date) : null,
+        adherencePercent: adherencePercent ? parseFloat(adherencePercent) : null,
+        adherenceDate: adherenceDate ? new Date(adherenceDate) : null,
+        whoStage: whoStage ? parseInt(whoStage) : null,
+        tbStatus: tbStatus || null,
+        status: status || 'On ART',
+        notes: notes || null,
+        recordedById: req.user.id,
+      },
+    });
+    res.status(201).json(record);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Dashboard stats
+app.get('/api/hiv/stats', authenticate, authorize('Admin', 'Doctor', 'Nurse', 'ITAdmin'), async (req, res) => {
+  try {
+    const total = await req.db.hIVRecord.count({ where: { tenantId: req.tenantId, status: 'On ART' } });
+    const viralSuppressed = await req.db.hIVRecord.count({
+      where: { tenantId: req.tenantId, viralLoad: { lt: 1000 }, status: 'On ART' },
+    });
+    const lostToFollowUp = await req.db.hIVRecord.count({
+      where: { tenantId: req.tenantId, status: 'Lost to Follow-up' },
+    });
+    res.json({ total, viralSuppressed, lostToFollowUp });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ============================================================
+// PARTOGRAPH
+// ============================================================
+app.get('/api/partograph/:pregnancyId', authenticate, authorize('Admin', 'Doctor', 'Obstetrician', 'Midwife', 'Nurse'), async (req, res) => {
+  try {
+    const entries = await req.db.partographEntry.findMany({
+      where: { pregnancyId: req.params.pregnancyId, tenantId: req.tenantId },
+      orderBy: { hoursSinceStart: 'asc' },
+    });
+    res.json(entries);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/partograph', authenticate, authorize('Admin', 'Doctor', 'Obstetrician', 'Midwife', 'Nurse'), async (req, res) => {
+  try {
+    const {
+      pregnancyId, hoursSinceStart, cervixDilation, fetalHeadStation,
+      contractionsPer10Min, contractionDurationSec, fetalHeartRate,
+      maternalPulse, maternalBP, temperature, urineProtein, urineAcetone,
+      urineVolume, drugs, notes,
+    } = req.body;
+    if (!pregnancyId || hoursSinceStart == null) {
+      return res.status(400).json({ error: 'Pregnancy and hours since labor start are required' });
+    }
+    const entry = await req.db.partographEntry.create({
+      data: {
+        tenantId: req.tenantId,
+        pregnancyId,
+        hoursSinceStart: parseFloat(hoursSinceStart),
+        cervixDilation: cervixDilation != null ? parseInt(cervixDilation) : null,
+        fetalHeadStation: fetalHeadStation != null ? parseInt(fetalHeadStation) : null,
+        contractionsPer10Min: contractionsPer10Min != null ? parseInt(contractionsPer10Min) : null,
+        contractionDurationSec: contractionDurationSec != null ? parseInt(contractionDurationSec) : null,
+        fetalHeartRate: fetalHeartRate != null ? parseInt(fetalHeartRate) : null,
+        maternalPulse: maternalPulse != null ? parseInt(maternalPulse) : null,
+        maternalBP: maternalBP || null,
+        temperature: temperature != null ? parseFloat(temperature) : null,
+        urineProtein: urineProtein || null,
+        urineAcetone: urineAcetone || null,
+        urineVolume: urineVolume != null ? parseInt(urineVolume) : null,
+        drugs: drugs || null,
+        notes: notes || null,
+        recordedById: req.user.id,
+      },
+    });
+    res.status(201).json(entry);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ============================================================
+// ONCOLOGY
+// ============================================================
+app.get('/api/oncology/patients', authenticate, authorize('Admin', 'Doctor', 'Oncologist', 'Nurse', 'ITAdmin'), async (req, res) => {
+  try {
+    const records = await req.db.oncologyRecord.findMany({
+      where: { tenantId: req.tenantId },
+      include: { Patient: { select: { id: true, hospitalId: true, firstName: true, lastName: true } } },
+      orderBy: { updatedAt: 'desc' },
+    });
+    res.json(records);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/oncology/patient/:patientId', authenticate, async (req, res) => {
+  try {
+    const records = await req.db.oncologyRecord.findMany({
+      where: { patientId: req.params.patientId, tenantId: req.tenantId },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(records);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/oncology/record', authenticate, authorize('Admin', 'Doctor', 'Oncologist'), async (req, res) => {
+  try {
+    const {
+      patientId, cancerType, diagnosisDate, tStage, nStage, mStage,
+      overallStage, histology, treatmentPlan, chemoProtocol,
+      chemoStartDate, chemoCycle, chemoCycleTotal, lastChemoDate,
+      response, notes, status,
+    } = req.body;
+    if (!patientId || !cancerType) {
+      return res.status(400).json({ error: 'Patient and cancer type are required' });
+    }
+    const record = await req.db.oncologyRecord.create({
+      data: {
+        tenantId: req.tenantId,
+        patientId,
+        cancerType,
+        diagnosisDate: diagnosisDate ? new Date(diagnosisDate) : new Date(),
+        tStage: tStage || null,
+        nStage: nStage || null,
+        mStage: mStage || null,
+        overallStage: overallStage || null,
+        histology: histology || null,
+        treatmentPlan: treatmentPlan || null,
+        chemoProtocol: chemoProtocol || null,
+        chemoStartDate: chemoStartDate ? new Date(chemoStartDate) : null,
+        chemoCycle: chemoCycle != null ? parseInt(chemoCycle) : null,
+        chemoCycleTotal: chemoCycleTotal != null ? parseInt(chemoCycleTotal) : null,
+        lastChemoDate: lastChemoDate ? new Date(lastChemoDate) : null,
+        response: response || null,
+        notes: notes || null,
+        status: status || 'Active',
+        recordedById: req.user.id,
+      },
+    });
+    res.status(201).json(record);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Chemo protocols reference (static list — extend as needed)
+app.get('/api/oncology/protocols', authenticate, (req, res) => {
+  res.json([
+    {
+      id: 'AC-T',
+      name: 'AC-T (Breast Cancer)',
+      indication: 'Breast cancer',
+      drugs: 'Doxorubicin + Cyclophosphamide (AC) × 4 cycles, then Paclitaxel (T) × 4 cycles',
+      cycleLengthDays: 14,
+      totalCycles: 8,
+    },
+    {
+      id: 'FOLFOX',
+      name: 'FOLFOX (Colorectal)',
+      indication: 'Colorectal cancer',
+      drugs: '5-FU + Leucovorin + Oxaliplatin',
+      cycleLengthDays: 14,
+      totalCycles: 12,
+    },
+    {
+      id: 'CHOP',
+      name: 'CHOP (Lymphoma)',
+      indication: 'Non-Hodgkin Lymphoma',
+      drugs: 'Cyclophosphamide + Doxorubicin + Vincristine + Prednisone',
+      cycleLengthDays: 21,
+      totalCycles: 6,
+    },
+    {
+      id: 'R-CHOP',
+      name: 'R-CHOP (Lymphoma)',
+      indication: 'B-cell Non-Hodgkin Lymphoma',
+      drugs: 'Rituximab + CHOP',
+      cycleLengthDays: 21,
+      totalCycles: 6,
+    },
+    {
+      id: 'Carboplatin-Paclitaxel',
+      name: 'Carboplatin + Paclitaxel',
+      indication: 'Ovarian, Lung',
+      drugs: 'Carboplatin AUC 5 + Paclitaxel 175mg/m²',
+      cycleLengthDays: 21,
+      totalCycles: 6,
+    },
+    {
+      id: 'Cisplatin-Etoposide',
+      name: 'Cisplatin + Etoposide (Lung)',
+      indication: 'Small Cell Lung Cancer',
+      drugs: 'Cisplatin 60mg/m² + Etoposide 120mg/m²',
+      cycleLengthDays: 21,
+      totalCycles: 4,
+    },
+  ]);
+});
+
 // HELPER: Call this function inside other routes to trigger an alert!
 async function createNotification(tx, data) {
   return await tx.notification.create({
