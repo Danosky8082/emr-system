@@ -1623,6 +1623,110 @@ const SuperAdminDashboard = () => {
                     <option value="pro">Pro</option>
                     <option value="enterprise">Enterprise</option>
                   </select>
+                  {/* ✅ NEW: Trial End Date field */}
+<div className="form-group" style={{ marginTop: '16px' }}>
+  <label>Trial End Date</label>
+  <input
+    type="datetime-local"
+    value={
+      editForm.trialEndsAt
+        ? new Date(editForm.trialEndsAt).toISOString().slice(0, 16)
+        : ''
+    }
+    onChange={(e) =>
+      setEditForm({ ...editForm, trialEndsAt: e.target.value })
+    }
+    style={{
+      width: '100%',
+      padding: '10px 14px',
+      border: '1px solid #ddd',
+      borderRadius: '8px',
+      fontSize: '14px',
+    }}
+  />
+  <small style={{ display: 'block', marginTop: '6px', color: '#6b7280' }}>
+    {editForm.trialEndsAt
+      ? `Currently: ${new Date(editForm.trialEndsAt).toLocaleString()}`
+      : 'No trial end date set. Add a date to enable trial enforcement.'}
+  </small>
+</div>
+
+{/* ✅ NEW: Quick extend buttons */}
+{editForm.plan === 'trial' && (
+  <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+    <button
+      type="button"
+      onClick={() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 7);
+        setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
+      }}
+      style={{
+        background: '#10b981', color: 'white', border: 'none',
+        padding: '6px 14px', borderRadius: '6px',
+        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+      }}
+    >
+      +7 days
+    </button>
+    <button
+      type="button"
+      onClick={() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 14);
+        setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
+      }}
+      style={{
+        background: '#3b82f6', color: 'white', border: 'none',
+        padding: '6px 14px', borderRadius: '6px',
+        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+      }}
+    >
+      +14 days
+    </button>
+    <button
+      type="button"
+      onClick={() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 30);
+        setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
+      }}
+      style={{
+        background: '#8b5cf6', color: 'white', border: 'none',
+        padding: '6px 14px', borderRadius: '6px',
+        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+      }}
+    >
+      +30 days
+    </button>
+    <button
+      type="button"
+      onClick={() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 90);
+        setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
+      }}
+      style={{
+        background: '#f59e0b', color: 'white', border: 'none',
+        padding: '6px 14px', borderRadius: '6px',
+        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+      }}
+    >
+      +90 days
+    </button>
+    <button
+      type="button"
+      onClick={() => setEditForm({ ...editForm, trialEndsAt: '' })}
+      style={{
+        background: '#ef4444', color: 'white', border: 'none',
+        padding: '6px 14px', borderRadius: '6px',
+        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+      }}
+    >
+      Clear
+    </button>
+  </div>
+)}
                 </div>
                 <div className="form-group">
   <label>Trial End Date</label>
