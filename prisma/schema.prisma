@@ -109,6 +109,7 @@ model Hospital {
   Notification          Notification[]
   GrowthRecord          GrowthRecord[]
   Milestone             Milestone[]
+  OptometryExam         OptometryExam[]
 
   // ── Soft delete (added for platform delete safety) ──
   deletedAt    DateTime?
@@ -769,6 +770,7 @@ model Patient {
   GrowthRecord          GrowthRecord[]
   Milestone             Milestone[]
   DentalRecord          DentalRecord[]
+  OptometryExam         OptometryExam[]
 
   @@unique([tenantId, hospitalId])
   @@unique([tenantId, email])
@@ -1808,4 +1810,34 @@ model DentalRecord {
 
   @@index([tenantId, patientId])
   @@index([tenantId, toothNumber])
+}
+
+model OptometryExam {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  patientId             String
+  examDate              DateTime @default(now())
+  visualAcuityRight     String? // e.g., "6/6"
+  visualAcuityLeft      String?
+  iopRight              Float? // mmHg
+  iopLeft               Float?
+  refractionRightSphere Float?
+  refractionRightCyl    Float?
+  refractionRightAxis   Int?
+  refractionLeftSphere  Float?
+  refractionLeftCyl     Float?
+  refractionLeftAxis    Int?
+  addPower              Float?
+  pupillaryDistance     Float? // mm
+  diagnosis             String?
+  treatment             String?
+  notes                 String?
+  recordedById          String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  Tenant  Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, patientId])
 }

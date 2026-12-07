@@ -1,450 +1,297 @@
 // src/pages/OptometryDashboard.jsx
-
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import axios from 'axios';
 import './Dashboard.css';
 import toast from 'react-hot-toast';
 import api from '../api/client';
 
 const OptometryDashboard = () => {
-  const { token, user } = useAuth();
+  const { user } = useAuth();
   const [patients, setPatients] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [selectedPatient, setSelectedPatient] = useState(null);
+  const [exams, setExams] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [showExamModal, setShowExamModal] = useState(false);
-  const [showPrescriptionModal, setShowPrescriptionModal] = useState(false);
-  const [examRecords, setExamRecords] = useState([]);
-  
+  const [showPrescription, setShowPrescription] = useState(null);
+
   const [examForm, setExamForm] = useState({
     patientId: '',
     visualAcuityRight: '',
     visualAcuityLeft: '',
-    intraocularPressureRight: '',
-    intraocularPressureLeft: '',
-    refractionRight: '',
-    refractionLeft: '',
+    iopRight: '',
+    iopLeft: '',
+    refractionRightSphere: '',
+    refractionRightCyl: '',
+    refractionRightAxis: '',
+    refractionLeftSphere: '',
+    refractionLeftCyl: '',
+    refractionLeftAxis: '',
+    addPower: '',
+    pupillaryDistance: '',
     diagnosis: '',
     treatment: '',
-    prescription: '',
-    notes: ''
+    notes: '',
   });
 
-  const [prescriptionForm, setPrescriptionForm] = useState({
-    patientId: '',
-    prescriptionType: 'Glasses',
-    rightSphere: '',
-    rightCylinder: '',
-    rightAxis: '',
-    leftSphere: '',
-    leftCylinder: '',
-    leftAxis: '',
-    addPower: '',
-    pd: '',
-    notes: '',
-    expiryDate: ''
-  });
+  useEffect(() => { fetchPatients(); }, []);
 
   const fetchPatients = async () => {
-    setLoading(true);
     try {
       const res = await api.get('/optometry/patients');
-      setPatients(res.data);
-    } catch (error) {
-      console.error('Fetch patients error:', error);
+      setPatients(Array.isArray(res.data) ? res.data : []);
+    } catch {
       toast.error('Failed to load patients');
     } finally {
       setLoading(false);
     }
   };
 
-  const fetchExamRecords = async (patientId) => {
+  const loadExams = async (patient) => {
     try {
-      const res = await api.get(`/optometry/exam/${patientId}`);
-      setExamRecords(res.data);
-      setSelectedPatient(patients.find(p => p.id === patientId));
-      setShowExamModal(true);
-    } catch (error) {
-      console.error('Fetch exam records error:', error);
-      toast.error('Failed to load exam records');
+      const res = await api.get(`/optometry/exams/${patient.id}`);
+      setExams(res.data || []);
+      setSelectedPatient(patient);
+    } catch {
+      toast.error('Failed to load exams');
     }
   };
 
-  const handleExamSubmit = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     try {
       await api.post('/optometry/exam', examForm);
-      
-      toast.success('Eye exam recorded successfully!');
+      toast.success('Eye exam recorded!');
       setShowExamModal(false);
       setExamForm({
-        patientId: '',
-        visualAcuityRight: '',
-        visualAcuityLeft: '',
-        intraocularPressureRight: '',
-        intraocularPressureLeft: '',
-        refractionRight: '',
-        refractionLeft: '',
-        diagnosis: '',
-        treatment: '',
-        prescription: '',
-        notes: ''
+        patientId: '', visualAcuityRight: '', visualAcuityLeft: '',
+        iopRight: '', iopLeft: '',
+        refractionRightSphere: '', refractionRightCyl: '', refractionRightAxis: '',
+        refractionLeftSphere: '', refractionLeftCyl: '', refractionLeftAxis: '',
+        addPower: '', pupillaryDistance: '',
+        diagnosis: '', treatment: '', notes: '',
       });
-      fetchPatients();
-    } catch (error) {
-      toast.error('Failed to record eye exam');
+      if (selectedPatient) loadExams(selectedPatient);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to save exam');
     }
   };
 
-  const handlePrescriptionSubmit = async (e) => {
-    e.preventDefault();
+  const generatePrescription = async (examId) => {
     try {
-      await api.post('/optometry/prescription', prescriptionForm);
-      
-      toast.success('Prescription issued successfully!');
-      setShowPrescriptionModal(false);
-      setPrescriptionForm({
-        patientId: '',
-        prescriptionType: 'Glasses',
-        rightSphere: '',
-        rightCylinder: '',
-        rightAxis: '',
-        leftSphere: '',
-        leftCylinder: '',
-        leftAxis: '',
-        addPower: '',
-        pd: '',
-        notes: '',
-        expiryDate: ''
-      });
-      fetchPatients();
-    } catch (error) {
-      toast.error('Failed to issue prescription');
+      const res = await api.get(`/optometry/prescription/${examId}`);
+      setShowPrescription(res.data);
+    } catch {
+      toast.error('Failed to generate prescription');
     }
   };
 
-  useEffect(() => {
-    if (token) {
-      fetchPatients();
-    }
-  }, [token]);
+  const printPrescription = () => {
+    const el = document.getElementById('prescription-print-area');
+    if (!el) return;
+    const w = window.open('', '_blank', 'width=600,height=800');
+    w.document.write(`
+      <html>
+        <head>
+          <title>Optometry Prescription</title>
+          <style>
+            body { font-family: 'Segoe UI', Arial, sans-serif; padding: 40px; color: #1a1a2e; }
+            h1 { font-size: 22px; margin: 0 0 4px; color: #0f3460; }
+            .sub { color: #666; font-size: 12px; margin-bottom: 24px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+            th, td { padding: 10px; border: 1px solid #d1d5db; text-align: left; }
+            th { background: #f3f4f6; font-weight: 700; }
+            .footer { margin-top: 40px; font-size: 12px; color: #666; border-top: 1px solid #eee; padding-top: 12px; }
+            .label { font-weight: 600; color: #0f3460; }
+          </style>
+        </head>
+        <body>${el.innerHTML}</body>
+      </html>
+    `);
+    w.document.close();
+    w.focus();
+    setTimeout(() => { w.print(); w.close(); }, 400);
+  };
 
   if (loading) return <div className="spinner" />;
 
   return (
     <div className="dashboard">
       <div className="page-header">
-        <h2>👁️ Optometry / Eye Clinic</h2>
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button 
-            className="btn btn-primary"
-            onClick={() => {
-              setExamForm({ ...examForm, patientId: '' });
-              setShowExamModal(true);
-            }}
-          >
+        <h2>👁️ Optometry Clinic</h2>
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <button className="btn btn-primary" style={{ background: '#06b6d4' }}
+            onClick={() => { setExamForm(prev => ({ ...prev, patientId: '' })); setShowExamModal(true); }}>
             👁️ New Eye Exam
           </button>
-          <button 
-            className="btn btn-secondary"
-            onClick={() => {
-              setPrescriptionForm({ ...prescriptionForm, patientId: '' });
-              setShowPrescriptionModal(true);
-            }}
-            style={{ background: '#8b5cf6', color: 'white' }}
-          >
-            👓 Issue Prescription
-          </button>
-          <button className="btn btn-secondary" onClick={fetchPatients}>
-            🔄 Refresh
-          </button>
+          <button className="btn btn-secondary" onClick={fetchPatients}>🔄 Refresh</button>
         </div>
         <p style={{ color: '#6b7280', fontSize: '14px' }}>
           👤 {user?.firstName} {user?.lastName} - {user?.role}
         </p>
       </div>
 
-      {/* Stats */}
-      <div className="stats-grid">
-        <div className="stat-card" style={{ borderLeft: '4px solid #3b82f6' }}>
-          <div className="stat-icon">👁️</div>
-          <div className="stat-info">
-            <div className="stat-value">{patients.length}</div>
-            <div className="stat-label">Total Patients</div>
-          </div>
-        </div>
-        <div className="stat-card" style={{ borderLeft: '4px solid #10b981' }}>
-          <div className="stat-icon">👓</div>
-          <div className="stat-info">
-            <div className="stat-value">{patients.filter(p => p.optometry_records?.[0]?.prescription).length}</div>
-            <div className="stat-label">With Prescriptions</div>
-          </div>
-        </div>
-        <div className="stat-card" style={{ borderLeft: '4px solid #f59e0b' }}>
-          <div className="stat-icon">📋</div>
-          <div className="stat-info">
-            <div className="stat-value">{patients.filter(p => p.optometry_records?.[0]?.diagnosis).length}</div>
-            <div className="stat-label">Diagnosed</div>
-          </div>
-        </div>
+      {/* Patient selector */}
+      <div style={{ background: 'white', padding: '16px 20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+        <label style={{ fontWeight: '600', marginRight: '12px' }}>Select Patient:</label>
+        <select
+          value={selectedPatient?.id || ''}
+          onChange={(e) => {
+            const p = patients.find(x => x.id === e.target.value);
+            if (p) loadExams(p);
+          }}
+          style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', minWidth: '300px' }}
+        >
+          <option value="">— Choose a patient —</option>
+          {patients.map(p => (
+            <option key={p.id} value={p.id}>{p.hospitalId} — {p.firstName} {p.lastName}</option>
+          ))}
+        </select>
       </div>
 
-      {/* Patients Table */}
-      <div className="table-container">
-        <table>
-          <thead>
-            <tr>
-              <th>Hospital ID</th>
-              <th>Patient Name</th>
-              <th>Last Exam</th>
-              <th>Visual Acuity</th>
-              <th>Diagnosis</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {patients.length > 0 ? (
-              patients.map(p => {
-                const lastRecord = p.optometry_records?.[0];
-                return (
-                  <tr key={p.id}>
-                    <td><strong>{p.hospitalId}</strong></td>
-                    <td>{p.firstName} {p.lastName}</td>
-                    <td>{lastRecord ? new Date(lastRecord.examinationDate).toLocaleDateString() : '—'}</td>
-                    <td>
-                      {lastRecord?.visualAcuityRight && lastRecord?.visualAcuityLeft ? (
-                        <span style={{ fontSize: '13px' }}>
-                          R: {lastRecord.visualAcuityRight} / L: {lastRecord.visualAcuityLeft}
-                        </span>
-                      ) : '—'}
-                    </td>
-                    <td>
-                      <span style={{
-                        padding: '4px 12px',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        background: lastRecord?.diagnosis ? '#fef3c7' : '#f3f4f6',
-                        color: lastRecord?.diagnosis ? '#92400e' : '#374151'
-                      }}>
-                        {lastRecord?.diagnosis || 'No diagnosis'}
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={() => fetchExamRecords(p.id)}
-                          style={{
-                            background: '#0f3460',
-                            color: 'white',
-                            border: 'none',
-                            padding: '4px 10px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontSize: '11px',
-                            fontWeight: '600'
-                          }}
-                        >
-                          📋 Exam
-                        </button>
-                        <button
-                          className="btn btn-sm btn-secondary"
-                          onClick={() => {
-                            setPrescriptionForm({
-                              ...prescriptionForm,
-                              patientId: p.id
-                            });
-                            setShowPrescriptionModal(true);
-                          }}
-                          style={{
-                            background: '#8b5cf6',
-                            color: 'white',
-                            border: 'none',
-                            padding: '4px 10px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontSize: '11px',
-                            fontWeight: '600'
-                          }}
-                        >
-                          👓 Prescription
-                        </button>
-                        <button
-                          className="btn btn-sm btn-secondary"
-                          onClick={() => {
-                            setExamForm({
-                              ...examForm,
-                              patientId: p.id
-                            });
-                            setShowExamModal(true);
-                          }}
-                          style={{
-                            background: '#10b981',
-                            color: 'white',
-                            border: 'none',
-                            padding: '4px 10px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontSize: '11px',
-                            fontWeight: '600'
-                          }}
-                        >
-                          👁️ Eye Exam
-                        </button>
-                      </div>
+      {/* Exam history */}
+      {selectedPatient && (
+        <div style={{ background: 'white', borderRadius: '12px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+          <h3 style={{ marginTop: 0 }}>👁️ Exam History — {selectedPatient.firstName} {selectedPatient.lastName}</h3>
+          {exams.length === 0 ? (
+            <p style={{ color: '#6b7280', textAlign: 'center', padding: '20px' }}>No exams recorded yet.</p>
+          ) : (
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+              <thead>
+                <tr style={{ background: '#f8fafc' }}>
+                  <th style={{ padding: '10px', textAlign: 'left' }}>Date</th>
+                  <th style={{ padding: '10px', textAlign: 'left' }}>Acuity (R/L)</th>
+                  <th style={{ padding: '10px', textAlign: 'left' }}>IOP (R/L)</th>
+                  <th style={{ padding: '10px', textAlign: 'left' }}>R. Sphere/Cyl/Axis</th>
+                  <th style={{ padding: '10px', textAlign: 'left' }}>L. Sphere/Cyl/Axis</th>
+                  <th style={{ padding: '10px', textAlign: 'left' }}>Diagnosis</th>
+                  <th style={{ padding: '10px' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {exams.map(e => (
+                  <tr key={e.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                    <td style={{ padding: '10px' }}>{new Date(e.examDate).toLocaleDateString()}</td>
+                    <td style={{ padding: '10px' }}>{e.visualAcuityRight || '—'} / {e.visualAcuityLeft || '—'}</td>
+                    <td style={{ padding: '10px' }}>{e.iopRight || '—'} / {e.iopLeft || '—'} mmHg</td>
+                    <td style={{ padding: '10px' }}>{e.refractionRightSphere != null ? e.refractionRightSphere.toFixed(2) : '—'} / {e.refractionRightCyl != null ? e.refractionRightCyl.toFixed(2) : '—'} / {e.refractionRightAxis || '—'}°</td>
+                    <td style={{ padding: '10px' }}>{e.refractionLeftSphere != null ? e.refractionLeftSphere.toFixed(2) : '—'} / {e.refractionLeftCyl != null ? e.refractionLeftCyl.toFixed(2) : '—'} / {e.refractionLeftAxis || '—'}°</td>
+                    <td style={{ padding: '10px' }}>{e.diagnosis || '—'}</td>
+                    <td style={{ padding: '10px' }}>
+                      <button className="btn btn-sm" style={{ background: '#0f3460', color: 'white', border: 'none', borderRadius: '4px', padding: '4px 10px', cursor: 'pointer', fontSize: '11px' }}
+                        onClick={() => generatePrescription(e.id)}>
+                        📄 Prescription
+                      </button>
                     </td>
                   </tr>
-                );
-              })
-            ) : (
-              <tr>
-                <td colSpan="6" className="text-center">
-                  No optometry patients found. Record an eye exam to start.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
-      {/* Eye Exam Modal */}
+      {/* Exam Form Modal */}
       {showExamModal && (
         <div className="modal-overlay" onClick={() => setShowExamModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '700px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
-              <h3>{selectedPatient ? `👁️ Eye Exam - ${selectedPatient.firstName} ${selectedPatient.lastName}` : '👁️ New Eye Exam'}</h3>
+              <h3>👁️ New Eye Exam</h3>
               <button className="modal-close" onClick={() => setShowExamModal(false)}>×</button>
             </div>
-            <form onSubmit={handleExamSubmit}>
+            <form onSubmit={handleSubmit}>
               <div className="modal-body">
                 <div className="form-group">
-                  <label>Patient</label>
-                  <select
-                    value={examForm.patientId}
-                    onChange={(e) => setExamForm({...examForm, patientId: e.target.value})}
-                    required
-                  >
+                  <label>Patient *</label>
+                  <select value={examForm.patientId} onChange={(e) => setExamForm({ ...examForm, patientId: e.target.value })} required>
                     <option value="">Select Patient...</option>
-                    {patients.map(p => (
-                      <option key={p.id} value={p.id}>
-                        {p.hospitalId} - {p.firstName} {p.lastName}
-                      </option>
-                    ))}
+                    {patients.map(p => <option key={p.id} value={p.id}>{p.hospitalId} — {p.firstName} {p.lastName}</option>)}
                   </select>
                 </div>
 
-                <h4 style={{ margin: '16px 0 8px 0' }}>👁️ Visual Acuity</h4>
+                <h4 style={{ margin: '16px 0 8px' }}>Visual Acuity</h4>
                 <div className="form-row">
                   <div className="form-group">
-                    <label>Right Eye (Snellen)</label>
-                    <input
-                      type="text"
-                      value={examForm.visualAcuityRight}
-                      onChange={(e) => setExamForm({...examForm, visualAcuityRight: e.target.value})}
-                      placeholder="e.g., 20/20"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Left Eye (Snellen)</label>
-                    <input
-                      type="text"
-                      value={examForm.visualAcuityLeft}
-                      onChange={(e) => setExamForm({...examForm, visualAcuityLeft: e.target.value})}
-                      placeholder="e.g., 20/40"
-                    />
-                  </div>
-                </div>
-
-                <h4 style={{ margin: '16px 0 8px 0' }}>📊 Intraocular Pressure</h4>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Right Eye (mmHg)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={examForm.intraocularPressureRight}
-                      onChange={(e) => setExamForm({...examForm, intraocularPressureRight: e.target.value})}
-                      placeholder="e.g., 15"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Left Eye (mmHg)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={examForm.intraocularPressureLeft}
-                      onChange={(e) => setExamForm({...examForm, intraocularPressureLeft: e.target.value})}
-                      placeholder="e.g., 16"
-                    />
-                  </div>
-                </div>
-
-                <h4 style={{ margin: '16px 0 8px 0' }}>🔬 Refraction</h4>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Right Eye</label>
-                    <input
-                      type="text"
-                      value={examForm.refractionRight}
-                      onChange={(e) => setExamForm({...examForm, refractionRight: e.target.value})}
-                      placeholder="e.g., -2.00 -0.50 x 180"
-                    />
+                    <label>Right Eye (e.g., 6/6)</label>
+                    <input value={examForm.visualAcuityRight} onChange={(e) => setExamForm({ ...examForm, visualAcuityRight: e.target.value })} placeholder="6/6" />
                   </div>
                   <div className="form-group">
                     <label>Left Eye</label>
-                    <input
-                      type="text"
-                      value={examForm.refractionLeft}
-                      onChange={(e) => setExamForm({...examForm, refractionLeft: e.target.value})}
-                      placeholder="e.g., -2.50 -0.75 x 170"
-                    />
+                    <input value={examForm.visualAcuityLeft} onChange={(e) => setExamForm({ ...examForm, visualAcuityLeft: e.target.value })} placeholder="6/6" />
+                  </div>
+                </div>
+
+                <h4 style={{ margin: '16px 0 8px' }}>Intraocular Pressure (mmHg)</h4>
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Right Eye</label>
+                    <input type="number" step="0.1" value={examForm.iopRight} onChange={(e) => setExamForm({ ...examForm, iopRight: e.target.value })} placeholder="15" />
+                  </div>
+                  <div className="form-group">
+                    <label>Left Eye</label>
+                    <input type="number" step="0.1" value={examForm.iopLeft} onChange={(e) => setExamForm({ ...examForm, iopLeft: e.target.value })} placeholder="15" />
+                  </div>
+                </div>
+
+                <h4 style={{ margin: '16px 0 8px' }}>Refraction — Right Eye</h4>
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Sphere (Dpt)</label>
+                    <input type="number" step="0.25" value={examForm.refractionRightSphere} onChange={(e) => setExamForm({ ...examForm, refractionRightSphere: e.target.value })} placeholder="-2.00" />
+                  </div>
+                  <div className="form-group">
+                    <label>Cylinder (Dpt)</label>
+                    <input type="number" step="0.25" value={examForm.refractionRightCyl} onChange={(e) => setExamForm({ ...examForm, refractionRightCyl: e.target.value })} placeholder="-0.50" />
+                  </div>
+                  <div className="form-group">
+                    <label>Axis (°)</label>
+                    <input type="number" value={examForm.refractionRightAxis} onChange={(e) => setExamForm({ ...examForm, refractionRightAxis: e.target.value })} placeholder="90" />
+                  </div>
+                </div>
+
+                <h4 style={{ margin: '16px 0 8px' }}>Refraction — Left Eye</h4>
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Sphere (Dpt)</label>
+                    <input type="number" step="0.25" value={examForm.refractionLeftSphere} onChange={(e) => setExamForm({ ...examForm, refractionLeftSphere: e.target.value })} placeholder="-2.00" />
+                  </div>
+                  <div className="form-group">
+                    <label>Cylinder (Dpt)</label>
+                    <input type="number" step="0.25" value={examForm.refractionLeftCyl} onChange={(e) => setExamForm({ ...examForm, refractionLeftCyl: e.target.value })} placeholder="-0.50" />
+                  </div>
+                  <div className="form-group">
+                    <label>Axis (°)</label>
+                    <input type="number" value={examForm.refractionLeftAxis} onChange={(e) => setExamForm({ ...examForm, refractionLeftAxis: e.target.value })} placeholder="90" />
+                  </div>
+                </div>
+
+                <h4 style={{ margin: '16px 0 8px' }}>Additional</h4>
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Add Power (Dpt)</label>
+                    <input type="number" step="0.25" value={examForm.addPower} onChange={(e) => setExamForm({ ...examForm, addPower: e.target.value })} placeholder="+1.50" />
+                  </div>
+                  <div className="form-group">
+                    <label>Pupillary Distance (mm)</label>
+                    <input type="number" step="0.5" value={examForm.pupillaryDistance} onChange={(e) => setExamForm({ ...examForm, pupillaryDistance: e.target.value })} placeholder="62" />
                   </div>
                 </div>
 
                 <div className="form-group">
                   <label>Diagnosis</label>
-                  <input
-                    type="text"
-                    value={examForm.diagnosis}
-                    onChange={(e) => setExamForm({...examForm, diagnosis: e.target.value})}
-                    placeholder="e.g., Myopia, Hyperopia, Astigmatism"
-                  />
+                  <textarea value={examForm.diagnosis} onChange={(e) => setExamForm({ ...examForm, diagnosis: e.target.value })} rows="2" placeholder="e.g., Myopia, Astigmatism" />
                 </div>
-
                 <div className="form-group">
-                  <label>Treatment</label>
-                  <input
-                    type="text"
-                    value={examForm.treatment}
-                    onChange={(e) => setExamForm({...examForm, treatment: e.target.value})}
-                    placeholder="e.g., Glasses, Contact lenses, Surgery"
-                  />
+                  <label>Treatment / Recommendations</label>
+                  <textarea value={examForm.treatment} onChange={(e) => setExamForm({ ...examForm, treatment: e.target.value })} rows="2" />
                 </div>
-
-                <div className="form-group">
-                  <label>Prescription Notes</label>
-                  <textarea
-                    value={examForm.prescription}
-                    onChange={(e) => setExamForm({...examForm, prescription: e.target.value})}
-                    rows="2"
-                    placeholder="Prescription details..."
-                  />
-                </div>
-
                 <div className="form-group">
                   <label>Notes</label>
-                  <textarea
-                    value={examForm.notes}
-                    onChange={(e) => setExamForm({...examForm, notes: e.target.value})}
-                    rows="2"
-                    placeholder="Additional notes..."
-                  />
+                  <textarea value={examForm.notes} onChange={(e) => setExamForm({ ...examForm, notes: e.target.value })} rows="2" />
                 </div>
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setShowExamModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Record Exam</button>
+                <button type="submit" className="btn btn-primary" style={{ background: '#06b6d4' }}>Save Exam</button>
               </div>
             </form>
           </div>
@@ -452,151 +299,66 @@ const OptometryDashboard = () => {
       )}
 
       {/* Prescription Modal */}
-      {showPrescriptionModal && (
-        <div className="modal-overlay" onClick={() => setShowPrescriptionModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto' }}>
+      {showPrescription && (
+        <div className="modal-overlay" onClick={() => setShowPrescription(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '640px' }}>
             <div className="modal-header">
-              <h3>👓 Issue Prescription</h3>
-              <button className="modal-close" onClick={() => setShowPrescriptionModal(false)}>×</button>
+              <h3>📄 Optometry Prescription</h3>
+              <button className="modal-close" onClick={() => setShowPrescription(null)}>×</button>
             </div>
-            <form onSubmit={handlePrescriptionSubmit}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label>Patient</label>
-                  <select
-                    value={prescriptionForm.patientId}
-                    onChange={(e) => setPrescriptionForm({...prescriptionForm, patientId: e.target.value})}
-                    required
-                  >
-                    <option value="">Select Patient...</option>
-                    {patients.map(p => (
-                      <option key={p.id} value={p.id}>
-                        {p.hospitalId} - {p.firstName} {p.lastName}
-                      </option>
-                    ))}
-                  </select>
+            <div className="modal-body">
+              <div id="prescription-print-area" style={{ padding: '8px' }}>
+                <h1 style={{ color: '#0f3460', marginBottom: '4px', fontSize: '20px' }}>NexGen EMR — Optometry</h1>
+                <div style={{ color: '#666', fontSize: '12px', marginBottom: '16px' }}>
+                  {showPrescription.prescription.patient} — {showPrescription.prescription.hospitalId}<br />
+                  Date: {new Date(showPrescription.prescription.date).toLocaleDateString()}
                 </div>
-
-                <div className="form-group">
-                  <label>Prescription Type</label>
-                  <select
-                    value={prescriptionForm.prescriptionType}
-                    onChange={(e) => setPrescriptionForm({...prescriptionForm, prescriptionType: e.target.value})}
-                  >
-                    <option value="Glasses">👓 Glasses</option>
-                    <option value="Contact Lenses">👁️ Contact Lenses</option>
-                    <option value="Both">Both</option>
-                  </select>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ background: '#f3f4f6' }}>
+                      <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Eye</th>
+                      <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Sphere</th>
+                      <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Cylinder</th>
+                      <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Axis</th>
+                      <th style={{ padding: '10px', border: '1px solid #d1d5db', textAlign: 'left' }}>Acuity</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db', fontWeight: '600' }}>Right (OD)</td>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db' }}>{showPrescription.prescription.rightEye.sphere}</td>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db' }}>{showPrescription.prescription.rightEye.cylinder}</td>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db' }}>{showPrescription.prescription.rightEye.axis}</td>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db' }}>{showPrescription.prescription.rightEye.visualAcuity}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db', fontWeight: '600' }}>Left (OS)</td>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db' }}>{showPrescription.prescription.leftEye.sphere}</td>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db' }}>{showPrescription.prescription.leftEye.cylinder}</td>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db' }}>{showPrescription.prescription.leftEye.axis}</td>
+                      <td style={{ padding: '10px', border: '1px solid #d1d5db' }}>{showPrescription.prescription.leftEye.visualAcuity}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div style={{ marginTop: '16px', fontSize: '13px' }}>
+                  <div><strong>Add Power:</strong> {showPrescription.prescription.addPower}</div>
+                  <div><strong>PD:</strong> {showPrescription.prescription.pupillaryDistance}</div>
+                  {showPrescription.prescription.diagnosis && (
+                    <div style={{ marginTop: '8px' }}><strong>Diagnosis:</strong> {showPrescription.prescription.diagnosis}</div>
+                  )}
+                  {showPrescription.prescription.treatment && (
+                    <div style={{ marginTop: '8px' }}><strong>Treatment:</strong> {showPrescription.prescription.treatment}</div>
+                  )}
                 </div>
-
-                <h4 style={{ margin: '16px 0 8px 0' }}>Right Eye (OD)</h4>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Sphere</label>
-                    <input
-                      type="text"
-                      value={prescriptionForm.rightSphere}
-                      onChange={(e) => setPrescriptionForm({...prescriptionForm, rightSphere: e.target.value})}
-                      placeholder="e.g., -2.00"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Cylinder</label>
-                    <input
-                      type="text"
-                      value={prescriptionForm.rightCylinder}
-                      onChange={(e) => setPrescriptionForm({...prescriptionForm, rightCylinder: e.target.value})}
-                      placeholder="e.g., -0.50"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Axis</label>
-                    <input
-                      type="text"
-                      value={prescriptionForm.rightAxis}
-                      onChange={(e) => setPrescriptionForm({...prescriptionForm, rightAxis: e.target.value})}
-                      placeholder="e.g., 180"
-                    />
-                  </div>
-                </div>
-
-                <h4 style={{ margin: '16px 0 8px 0' }}>Left Eye (OS)</h4>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Sphere</label>
-                    <input
-                      type="text"
-                      value={prescriptionForm.leftSphere}
-                      onChange={(e) => setPrescriptionForm({...prescriptionForm, leftSphere: e.target.value})}
-                      placeholder="e.g., -2.50"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Cylinder</label>
-                    <input
-                      type="text"
-                      value={prescriptionForm.leftCylinder}
-                      onChange={(e) => setPrescriptionForm({...prescriptionForm, leftCylinder: e.target.value})}
-                      placeholder="e.g., -0.75"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Axis</label>
-                    <input
-                      type="text"
-                      value={prescriptionForm.leftAxis}
-                      onChange={(e) => setPrescriptionForm({...prescriptionForm, leftAxis: e.target.value})}
-                      placeholder="e.g., 170"
-                    />
-                  </div>
-                </div>
-
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Add Power (if bifocal)</label>
-                    <input
-                      type="text"
-                      value={prescriptionForm.addPower}
-                      onChange={(e) => setPrescriptionForm({...prescriptionForm, addPower: e.target.value})}
-                      placeholder="e.g., +2.00"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>PD (Pupillary Distance)</label>
-                    <input
-                      type="text"
-                      value={prescriptionForm.pd}
-                      onChange={(e) => setPrescriptionForm({...prescriptionForm, pd: e.target.value})}
-                      placeholder="e.g., 62"
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label>Expiry Date</label>
-                  <input
-                    type="date"
-                    value={prescriptionForm.expiryDate}
-                    onChange={(e) => setPrescriptionForm({...prescriptionForm, expiryDate: e.target.value})}
-                  />
-                  <small style={{ color: '#6b7280' }}>Prescriptions typically valid for 1-2 years</small>
-                </div>
-
-                <div className="form-group">
-                  <label>Notes</label>
-                  <textarea
-                    value={prescriptionForm.notes}
-                    onChange={(e) => setPrescriptionForm({...prescriptionForm, notes: e.target.value})}
-                    rows="2"
-                    placeholder="Additional notes about the prescription..."
-                  />
+                <div style={{ marginTop: '32px', paddingTop: '12px', borderTop: '1px solid #eee', fontSize: '11px', color: '#666' }}>
+                  This prescription is generated by NexGen EMR. Valid for 1 year from date issued.
                 </div>
               </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowPrescriptionModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Issue Prescription</button>
-              </div>
-            </form>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setShowPrescription(null)}>Close</button>
+              <button className="btn btn-primary" onClick={printPrescription} style={{ background: '#06b6d4' }}>🖨️ Print</button>
+            </div>
           </div>
         </div>
       )}

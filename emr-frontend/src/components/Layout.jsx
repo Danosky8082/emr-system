@@ -105,6 +105,7 @@ const Layout = () => {
       { path: '/patient-history', label: 'Patient History' },
       { path: '/archived-patients', label: 'Archived Patients' },
       { path: '/archived-patients-view', label: 'Archived (View)' },
+      { path: '/immunization-reminders', label: '💉 Immunization Reminders' },
     ],
     '🤰 Maternity': [
       { path: '/antenatal', label: 'Antenatal Care' },

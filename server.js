@@ -13622,6 +13622,63 @@ cron.schedule('0 3 * * *', async () => {
 console.log('✅ Imaging cleanup cron scheduled: 3:00 AM daily (Africa/Lagos)');
 
 // ============================================================
+// IMMUNIZATION REMINDERS — runs daily at 8:00 AM
+// ============================================================
+cron.schedule('0 8 * * *', async () => {
+  console.log('💉 Running immunization reminder job...');
+  try {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const in7Days = new Date(today);
+    in7Days.setDate(in7Days.getDate() + 7);
+
+    // Find all immunizations with nextDueDate within the next 7 days
+    const due = await prisma.immunization.findMany({
+      where: {
+        nextDueDate: { gte: today, lte: in7Days },
+      },
+      include: { Patient: true },
+    });
+
+    // Also find overdue immunizations
+    const overdue = await prisma.immunization.findMany({
+      where: {
+        nextDueDate: { lt: today },
+      },
+      include: { Patient: true },
+    });
+
+    for (const imm of due) {
+      if (!imm.Patient) continue;
+      await prisma.patient_notifications.create({
+        data: {
+          patientId: imm.Patient.id,
+          title: '💉 Upcoming Vaccination',
+          message: `Your next dose of ${imm.vaccineName} is due on ${new Date(imm.nextDueDate).toLocaleDateString()}.`,
+          type: 'vaccination',
+        },
+      }).catch(() => {});
+    }
+
+    for (const imm of overdue) {
+      if (!imm.Patient) continue;
+      await prisma.patient_notifications.create({
+        data: {
+          patientId: imm.Patient.id,
+          title: '⚠️ Overdue Vaccination',
+          message: `Your ${imm.vaccineName} vaccination was due on ${new Date(imm.nextDueDate).toLocaleDateString()}. Please visit the hospital.`,
+          type: 'vaccination',
+        },
+      }).catch(() => {});
+    }
+
+    console.log(`💉 Immunization reminders: ${due.length} upcoming, ${overdue.length} overdue`);
+  } catch (err) {
+    console.error('❌ Immunization reminder job failed:', err);
+  }
+});
+
+// ============================================================
 // STAFF ID TEMPLATE ROUTES
 // ============================================================
 
@@ -14326,6 +14383,114 @@ app.post('/api/dental/record', authenticate, authorize('Admin', 'Dentist'), asyn
       },
     });
     res.status(201).json(record);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ============================================================
+// OPTOMETRY
+// ============================================================
+app.get('/api/optometry/patients', authenticate, authorize('Admin', 'Optometrist', 'Ophthalmologist'), async (req, res) => {
+  try {
+    const patients = await req.db.patient.findMany({
+      where: { isArchived: false },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(patients);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/optometry/exams/:patientId', authenticate, async (req, res) => {
+  try {
+    const exams = await req.db.optometryExam.findMany({
+      where: { patientId: req.params.patientId, tenantId: req.tenantId },
+      orderBy: { examDate: 'desc' },
+    });
+    res.json(exams);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/optometry/exam', authenticate, authorize('Admin', 'Optometrist', 'Ophthalmologist'), async (req, res) => {
+  try {
+    const {
+      patientId, visualAcuityRight, visualAcuityLeft,
+      iopRight, iopLeft,
+      refractionRightSphere, refractionRightCyl, refractionRightAxis,
+      refractionLeftSphere, refractionLeftCyl, refractionLeftAxis,
+      addPower, pupillaryDistance, diagnosis, treatment, notes,
+    } = req.body;
+
+    if (!patientId) return res.status(400).json({ error: 'Patient ID is required' });
+
+    const exam = await req.db.optometryExam.create({
+      data: {
+        tenantId: req.tenantId,
+        patientId,
+        visualAcuityRight: visualAcuityRight || null,
+        visualAcuityLeft: visualAcuityLeft || null,
+        iopRight: iopRight ? parseFloat(iopRight) : null,
+        iopLeft: iopLeft ? parseFloat(iopLeft) : null,
+        refractionRightSphere: refractionRightSphere ? parseFloat(refractionRightSphere) : null,
+        refractionRightCyl: refractionRightCyl ? parseFloat(refractionRightCyl) : null,
+        refractionRightAxis: refractionRightAxis ? parseInt(refractionRightAxis) : null,
+        refractionLeftSphere: refractionLeftSphere ? parseFloat(refractionLeftSphere) : null,
+        refractionLeftCyl: refractionLeftCyl ? parseFloat(refractionLeftCyl) : null,
+        refractionLeftAxis: refractionLeftAxis ? parseInt(refractionLeftAxis) : null,
+        addPower: addPower ? parseFloat(addPower) : null,
+        pupillaryDistance: pupillaryDistance ? parseFloat(pupillaryDistance) : null,
+        diagnosis: diagnosis || null,
+        treatment: treatment || null,
+        notes: notes || null,
+        recordedById: req.user.id,
+      },
+    });
+    res.status(201).json(exam);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Generate a printable prescription from an exam
+app.get('/api/optometry/prescription/:examId', authenticate, async (req, res) => {
+  try {
+    const exam = await req.db.optometryExam.findUnique({
+      where: { id: req.params.examId },
+      include: { Patient: true },
+    });
+    if (!exam) return res.status(404).json({ error: 'Exam not found' });
+
+    const formatAxis = (v) => (v != null ? `${v}°` : '—');
+    const formatDpt = (v) => (v != null ? `${v > 0 ? '+' : ''}${v.toFixed(2)}` : '—');
+
+    const prescription = {
+      patient: `${exam.Patient.firstName} ${exam.Patient.lastName}`,
+      hospitalId: exam.Patient.hospitalId,
+      date: exam.examDate,
+      rightEye: {
+        sphere: formatDpt(exam.refractionRightSphere),
+        cylinder: formatDpt(exam.refractionRightCyl),
+        axis: formatAxis(exam.refractionRightAxis),
+        visualAcuity: exam.visualAcuityRight || '—',
+      },
+      leftEye: {
+        sphere: formatDpt(exam.refractionLeftSphere),
+        cylinder: formatDpt(exam.refractionLeftCyl),
+        axis: formatAxis(exam.refractionLeftAxis),
+        visualAcuity: exam.visualAcuityLeft || '—',
+      },
+      addPower: formatDpt(exam.addPower),
+      pupillaryDistance: exam.pupillaryDistance ? `${exam.pupillaryDistance} mm` : '—',
+      diagnosis: exam.diagnosis,
+      treatment: exam.treatment,
+      notes: exam.notes,
+    };
+
+    res.json({ prescription, raw: exam });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
