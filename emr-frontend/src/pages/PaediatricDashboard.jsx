@@ -156,7 +156,7 @@ const PaediatricDashboard = () => {
             onClick={() => {
               setMilestoneForm({ ...milestoneForm, patientId: '' });
               // Open milestone modal
-              toast('Immunization recorded successfully', { icon: 'ℹ️' });
+              toast.success('Immunization recorded successfully', { icon: 'ℹ️' });
             }}
             style={{ background: '#8b5cf6', color: 'white' }}
           >
