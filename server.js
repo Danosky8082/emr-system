@@ -14092,6 +14092,26 @@ app.patch('/api/notifications/:id/read', authenticate, async (req, res) => {
   }
 });
 
+// POST /api/paediatric/milestone
+app.post('/api/paediatric/milestone', authenticate, authorize('Admin', 'Paediatrician', 'Doctor', 'Nurse'), async (req, res) => {
+  try {
+    const { patientId, milestone, ageInMonths, achieved, notes } = req.body;
+    // Save to a Milestone table (or to ClinicalNote as a note type)
+    await req.db.clinicalNote.create({
+      data: {
+        patientId,
+        authorId: req.user.id,
+        type: 'Developmental Milestone',
+        fullContent: `Milestone: ${milestone}\nAge: ${ageInMonths} months\nAchieved: ${achieved ? 'Yes' : 'No'}\nNotes: ${notes || 'N/A'}`,
+        updatedAt: new Date(),
+      }
+    });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // HELPER: Call this function inside other routes to trigger an alert!
 async function createNotification(tx, data) {
   return await tx.notification.create({

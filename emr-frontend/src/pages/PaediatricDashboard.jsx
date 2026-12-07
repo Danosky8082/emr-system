@@ -1,22 +1,28 @@
 // src/pages/PaediatricDashboard.jsx
-
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import axios from 'axios';
 import './Dashboard.css';
 import toast from 'react-hot-toast';
 import api from '../api/client';
 
 const PaediatricDashboard = () => {
-  const { token, user } = useAuth();
+  const { user } = useAuth();
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Selected patient for the side modals
   const [selectedPatient, setSelectedPatient] = useState(null);
+
+  // Growth Modal
   const [showGrowthModal, setShowGrowthModal] = useState(false);
-  const [showImmunizationModal, setShowImmunizationModal] = useState(false);
-  const [growthData, setGrowthData] = useState([]);
-  const [immunizationSchedule, setImmunizationSchedule] = useState([]);
-  
+  const [growthData, setGrowthData] = useState({});
+
+  // Immunization Schedule Modal
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [immunizationSchedule, setImmunizationSchedule] = useState(null);
+
+  // Immunization Form Modal
+  const [showImmunizationForm, setShowImmunizationForm] = useState(false);
   const [immunizationForm, setImmunizationForm] = useState({
     patientId: '',
     vaccineName: '',
@@ -30,6 +36,8 @@ const PaediatricDashboard = () => {
     notes: ''
   });
 
+  // Milestone Form Modal
+  const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const [milestoneForm, setMilestoneForm] = useState({
     patientId: '',
     milestone: '',
@@ -38,11 +46,14 @@ const PaediatricDashboard = () => {
     notes: ''
   });
 
+  // ============================================================
+  // FETCH PATIENTS
+  // ============================================================
   const fetchPatients = async () => {
     setLoading(true);
     try {
       const res = await api.get('/paediatric/patients');
-      setPatients(res.data);
+      setPatients(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error('Fetch patients error:', error);
       toast.error('Failed to load patients');
@@ -51,10 +62,17 @@ const PaediatricDashboard = () => {
     }
   };
 
+  useEffect(() => {
+    fetchPatients();
+  }, []);
+
+  // ============================================================
+  // GROWTH CHART
+  // ============================================================
   const fetchGrowthData = async (patientId) => {
     try {
       const res = await api.get(`/paediatric/growth/${patientId}`);
-      setGrowthData(res.data);
+      setGrowthData(res.data || {});
       setSelectedPatient(patients.find(p => p.id === patientId));
       setShowGrowthModal(true);
     } catch (error) {
@@ -63,25 +81,30 @@ const PaediatricDashboard = () => {
     }
   };
 
+  // ============================================================
+  // IMMUNIZATION SCHEDULE
+  // ============================================================
   const fetchImmunizationSchedule = async (patientId) => {
     try {
       const res = await api.get(`/paediatric/immunizations/${patientId}`);
-      setImmunizationSchedule(res.data);
+      setImmunizationSchedule(res.data || null);
       setSelectedPatient(patients.find(p => p.id === patientId));
-      setShowImmunizationModal(true);
+      setShowScheduleModal(true);
     } catch (error) {
       console.error('Fetch immunization schedule error:', error);
       toast.error('Failed to load immunization schedule');
     }
   };
 
+  // ============================================================
+  // IMMUNIZATION FORM SUBMIT
+  // ============================================================
   const handleImmunizationSubmit = async (e) => {
     e.preventDefault();
     try {
       await api.post('/immunizations', immunizationForm);
-      
       toast.success('Immunization recorded successfully!');
-      setShowImmunizationModal(false);
+      setShowImmunizationForm(false);
       setImmunizationForm({
         patientId: '',
         vaccineName: '',
@@ -96,16 +119,20 @@ const PaediatricDashboard = () => {
       });
       fetchPatients();
     } catch (error) {
-      toast.error('Failed to record immunization');
+      console.error('Immunization submit error:', error);
+      toast.error(error.response?.data?.error || 'Failed to record immunization');
     }
   };
 
+  // ============================================================
+  // MILESTONE FORM SUBMIT
+  // ============================================================
   const handleMilestoneSubmit = async (e) => {
     e.preventDefault();
     try {
       await api.post('/paediatric/milestone', milestoneForm);
-      
       toast.success('Milestone recorded successfully!');
+      setShowMilestoneForm(false);
       setMilestoneForm({
         patientId: '',
         milestone: '',
@@ -115,7 +142,8 @@ const PaediatricDashboard = () => {
       });
       fetchPatients();
     } catch (error) {
-      toast.error('Failed to record milestone');
+      console.error('Milestone submit error:', error);
+      toast.error(error.response?.data?.error || 'Failed to record milestone');
     }
   };
 
@@ -129,36 +157,31 @@ const PaediatricDashboard = () => {
     return age;
   };
 
-  useEffect(() => {
-    if (token) {
-      fetchPatients();
-    }
-  }, [token]);
-
   if (loading) return <div className="spinner" />;
 
   return (
     <div className="dashboard">
+      {/* ============= HEADER ============= */}
       <div className="page-header">
         <h2>👶 Paediatrics Dashboard</h2>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button 
+          <button
             className="btn btn-primary"
+            style={{ background: '#10b981' }}
             onClick={() => {
-              setImmunizationForm({ ...immunizationForm, patientId: '' });
-              setShowImmunizationModal(true);
+              setImmunizationForm(prev => ({ ...prev, patientId: '' }));
+              setShowImmunizationForm(true);
             }}
           >
             💉 Record Immunization
           </button>
-          <button 
-            className="btn btn-secondary"
+          <button
+            className="btn btn-primary"
+            style={{ background: '#8b5cf6' }}
             onClick={() => {
-              setMilestoneForm({ ...milestoneForm, patientId: '' });
-              // Open milestone modal
-              toast.success('Immunization recorded successfully', { icon: 'ℹ️' });
+              setMilestoneForm(prev => ({ ...prev, patientId: '' }));
+              setShowMilestoneForm(true);
             }}
-            style={{ background: '#8b5cf6', color: 'white' }}
           >
             📋 Record Milestone
           </button>
@@ -171,7 +194,7 @@ const PaediatricDashboard = () => {
         </p>
       </div>
 
-      {/* Stats */}
+      {/* ============= STATS ============= */}
       <div className="stats-grid">
         <div className="stat-card" style={{ borderLeft: '4px solid #3b82f6' }}>
           <div className="stat-icon">👶</div>
@@ -196,7 +219,7 @@ const PaediatricDashboard = () => {
         </div>
       </div>
 
-      {/* Patients Table */}
+      {/* ============= PATIENTS TABLE ============= */}
       <div className="table-container">
         <table>
           <thead>
@@ -210,111 +233,68 @@ const PaediatricDashboard = () => {
             </tr>
           </thead>
           <tbody>
-            {patients.length > 0 ? (
-              patients.map(p => {
-                const lastImmunization = p.immunizations?.[0];
-                return (
-                  <tr key={p.id}>
-                    <td><strong>{p.hospitalId}</strong></td>
-                    <td>{p.firstName} {p.lastName}</td>
-                    <td>{calculateAge(p.dateOfBirth)} years</td>
-                    <td>{p.gender}</td>
-                    <td>
-                      {lastImmunization ? (
-                        <span style={{ fontSize: '13px' }}>
-                          {lastImmunization.vaccineName} ({new Date(lastImmunization.administrationDate).toLocaleDateString()})
-                        </span>
-                      ) : '—'}
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={() => fetchGrowthData(p.id)}
-                          style={{
-                            background: '#0f3460',
-                            color: 'white',
-                            border: 'none',
-                            padding: '4px 10px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontSize: '11px',
-                            fontWeight: '600'
-                          }}
-                        >
-                          📈 Growth
-                        </button>
-                        <button
-                          className="btn btn-sm btn-secondary"
-                          onClick={() => fetchImmunizationSchedule(p.id)}
-                          style={{
-                            background: '#10b981',
-                            color: 'white',
-                            border: 'none',
-                            padding: '4px 10px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontSize: '11px',
-                            fontWeight: '600'
-                          }}
-                        >
-                          💉 Immunizations
-                        </button>
-                        <button
-                          className="btn btn-sm btn-secondary"
-                          onClick={() => {
-                            setMilestoneForm({
-                              ...milestoneForm,
-                              patientId: p.id
-                            });
-                            // Show milestone modal
-                            toast.success(`Recording milestone for ${p.firstName} ${p.lastName}`);
-                            // Prompt for milestone details
-                            const milestone = prompt('Enter developmental milestone (e.g., Walking, Talking):');
-                            if (milestone) {
-                              const age = prompt('Age in months:');
-                              const achieved = confirm('Has this milestone been achieved?');
-                              setMilestoneForm({
-                                patientId: p.id,
-                                milestone: milestone,
-                                ageInMonths: age || '',
-                                achieved: achieved,
-                                notes: ''
-                              });
-                              // Submit directly
-                              handleMilestoneSubmit(new Event('submit'));
-                            }
-                          }}
-                          style={{
-                            background: '#8b5cf6',
-                            color: 'white',
-                            border: 'none',
-                            padding: '4px 10px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontSize: '11px',
-                            fontWeight: '600'
-                          }}
-                        >
-                          📋 Milestone
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            ) : (
-              <tr>
-                <td colSpan="6" className="text-center">
-                  No paediatric patients found.
-                </td>
-              </tr>
+            {patients.length > 0 ? patients.map(p => {
+              const lastImmunization = p.immunizations?.[0];
+              return (
+                <tr key={p.id}>
+                  <td><strong>{p.hospitalId}</strong></td>
+                  <td>{p.firstName} {p.lastName}</td>
+                  <td>{calculateAge(p.dateOfBirth)} years</td>
+                  <td>{p.gender}</td>
+                  <td>
+                    {lastImmunization ? (
+                      <span style={{ fontSize: '13px' }}>
+                        {lastImmunization.vaccineName} ({new Date(lastImmunization.administrationDate).toLocaleDateString()})
+                      </span>
+                    ) : '—'}
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                      <button
+                        className="btn btn-sm"
+                        style={{ background: '#0f3460', color: 'white', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '600' }}
+                        onClick={() => fetchGrowthData(p.id)}
+                      >
+                        📈 Growth
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        style={{ background: '#10b981', color: 'white', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '600' }}
+                        onClick={() => fetchImmunizationSchedule(p.id)}
+                      >
+                        💉 Schedule
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        style={{ background: '#8b5cf6', color: 'white', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontWeight: '600' }}
+                        onClick={() => {
+                          setMilestoneForm({
+                            patientId: p.id,
+                            milestone: '',
+                            ageInMonths: '',
+                            achieved: true,
+                            notes: ''
+                          });
+                          setSelectedPatient(p);
+                          setShowMilestoneForm(true);
+                        }}
+                      >
+                        📋 Milestone
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            }) : (
+              <tr><td colSpan="6" className="text-center">No paediatric patients found.</td></tr>
             )}
           </tbody>
         </table>
       </div>
 
-      {/* Growth Chart Modal */}
+      {/* ============================================================
+          GROWTH MODAL
+          ============================================================ */}
       {showGrowthModal && selectedPatient && (
         <div className="modal-overlay" onClick={() => setShowGrowthModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '700px', maxHeight: '90vh', overflowY: 'auto' }}>
@@ -324,13 +304,11 @@ const PaediatricDashboard = () => {
             </div>
             <div className="modal-body">
               {growthData.growthData && growthData.growthData.length > 0 ? (
-                <div>
+                <>
                   <div style={{ marginBottom: '16px' }}>
-                    <strong>Patient:</strong> {selectedPatient.firstName} {selectedPatient.lastName} ({selectedPatient.hospitalId})
-                    <br />
+                    <strong>Patient:</strong> {selectedPatient.firstName} {selectedPatient.lastName} ({selectedPatient.hospitalId})<br />
                     <strong>Date of Birth:</strong> {new Date(selectedPatient.dateOfBirth).toLocaleDateString()}
                   </div>
-                  
                   <h4>Weight Tracking</h4>
                   <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px', marginBottom: '16px' }}>
                     {growthData.growthData.map((point, index) => (
@@ -342,22 +320,9 @@ const PaediatricDashboard = () => {
                       </div>
                     ))}
                   </div>
-
-                  <h4>Height Tracking</h4>
-                  <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '8px' }}>
-                    {growthData.growthData.map((point, index) => (
-                      <div key={index} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: index < growthData.growthData.length - 1 ? '1px solid #e5e7eb' : 'none' }}>
-                        <span>{new Date(point.date).toLocaleDateString()}</span>
-                        <span>{point.ageInMonths} months</span>
-                        <span style={{ fontWeight: 'bold' }}>{point.height || '—'} cm</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                </>
               ) : (
-                <p style={{ color: '#6b7280', textAlign: 'center', padding: '20px' }}>
-                  No growth data available for this patient.
-                </p>
+                <p style={{ color: '#6b7280', textAlign: 'center', padding: '20px' }}>No growth data available.</p>
               )}
             </div>
             <div className="modal-footer">
@@ -367,25 +332,24 @@ const PaediatricDashboard = () => {
         </div>
       )}
 
-      {/* Immunization Schedule Modal */}
-      {showImmunizationModal && selectedPatient && (
-        <div className="modal-overlay" onClick={() => setShowImmunizationModal(false)}>
+      {/* ============================================================
+          IMMUNIZATION SCHEDULE MODAL
+          ============================================================ */}
+      {showScheduleModal && selectedPatient && (
+        <div className="modal-overlay" onClick={() => setShowScheduleModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '700px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <h3>💉 Immunization Schedule - {selectedPatient.firstName} {selectedPatient.lastName}</h3>
-              <button className="modal-close" onClick={() => setShowImmunizationModal(false)}>×</button>
+              <button className="modal-close" onClick={() => setShowScheduleModal(false)}>×</button>
             </div>
             <div className="modal-body">
               {Array.isArray(immunizationSchedule?.schedule) && immunizationSchedule.schedule.length > 0 ? (
-                <div>
+                <>
                   <div style={{ marginBottom: '16px' }}>
-                    <strong>Patient:</strong> {selectedPatient.firstName} {selectedPatient.lastName} ({selectedPatient.hospitalId})
-                    <br />
-                    <strong>Completed Immunizations:</strong>{' '}
-                      {(immunizationSchedule.schedule || []).filter((s) => s.given).length} /{' '}
-                      {(immunizationSchedule.schedule || []).length}
+                    <strong>Patient:</strong> {selectedPatient.firstName} {selectedPatient.lastName} ({selectedPatient.hospitalId})<br />
+                    <strong>Completed:</strong>{' '}
+                    {immunizationSchedule.schedule.filter(s => s.given).length} / {immunizationSchedule.schedule.length}
                   </div>
-                  
                   <div style={{ maxHeight: '400px', overflowY: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                       <thead>
@@ -396,16 +360,13 @@ const PaediatricDashboard = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {(immunizationSchedule.schedule || []).map((item, index) => (
-                          <tr key={index} style={{ borderBottom: index < immunizationSchedule.schedule.length - 1 ? '1px solid #e2e8f0' : 'none' }}>
+                        {immunizationSchedule.schedule.map((item, index) => (
+                          <tr key={index} style={{ borderBottom: '1px solid #e2e8f0' }}>
                             <td style={{ padding: '8px 12px' }}>{item.vaccine}</td>
                             <td style={{ padding: '8px 12px' }}>{item.dueAge}</td>
                             <td style={{ padding: '8px 12px', textAlign: 'center' }}>
                               <span style={{
-                                padding: '2px 10px',
-                                borderRadius: '12px',
-                                fontSize: '11px',
-                                fontWeight: '600',
+                                padding: '2px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: '600',
                                 background: item.given ? '#d1fae5' : '#fef3c7',
                                 color: item.given ? '#065f46' : '#92400e'
                               }}>
@@ -417,23 +378,21 @@ const PaediatricDashboard = () => {
                       </tbody>
                     </table>
                   </div>
-                </div>
+                </>
               ) : (
-                <p style={{ color: '#6b7280', textAlign: 'center', padding: '20px' }}>
-                  No immunization data available for this patient.
-                </p>
+                <p style={{ color: '#6b7280', textAlign: 'center', padding: '20px' }}>No immunization schedule available.</p>
               )}
             </div>
             <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setShowImmunizationModal(false)}>Close</button>
-              <button 
-                className="btn btn-primary" 
-                onClick={() => {
-                  setShowImmunizationModal(false);
-                  setImmunizationForm({ ...immunizationForm, patientId: selectedPatient.id });
-                  setShowImmunizationModal(true);
-                }}
+              <button className="btn btn-secondary" onClick={() => setShowScheduleModal(false)}>Close</button>
+              <button
+                className="btn btn-primary"
                 style={{ background: '#10b981' }}
+                onClick={() => {
+                  setImmunizationForm(prev => ({ ...prev, patientId: selectedPatient.id }));
+                  setShowScheduleModal(false);
+                  setShowImmunizationForm(true);
+                }}
               >
                 💉 Record New Immunization
               </button>
@@ -442,28 +401,28 @@ const PaediatricDashboard = () => {
         </div>
       )}
 
-      {/* Immunization Form Modal */}
-      {showImmunizationModal && immunizationForm.patientId && (
-        <div className="modal-overlay" onClick={() => setShowImmunizationModal(false)}>
+      {/* ============================================================
+          IMMUNIZATION FORM MODAL
+          ============================================================ */}
+      {showImmunizationForm && (
+        <div className="modal-overlay" onClick={() => setShowImmunizationForm(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '550px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <h3>💉 Record Immunization</h3>
-              <button className="modal-close" onClick={() => setShowImmunizationModal(false)}>×</button>
+              <button className="modal-close" onClick={() => setShowImmunizationForm(false)}>×</button>
             </div>
             <form onSubmit={handleImmunizationSubmit}>
               <div className="modal-body">
                 <div className="form-group">
-                  <label>Patient</label>
+                  <label>Patient *</label>
                   <select
                     value={immunizationForm.patientId}
-                    onChange={(e) => setImmunizationForm({...immunizationForm, patientId: e.target.value})}
+                    onChange={(e) => setImmunizationForm({ ...immunizationForm, patientId: e.target.value })}
                     required
                   >
                     <option value="">Select Patient...</option>
                     {patients.map(p => (
-                      <option key={p.id} value={p.id}>
-                        {p.hospitalId} - {p.firstName} {p.lastName}
-                      </option>
+                      <option key={p.id} value={p.id}>{p.hospitalId} - {p.firstName} {p.lastName}</option>
                     ))}
                   </select>
                 </div>
@@ -473,7 +432,7 @@ const PaediatricDashboard = () => {
                   <input
                     type="text"
                     value={immunizationForm.vaccineName}
-                    onChange={(e) => setImmunizationForm({...immunizationForm, vaccineName: e.target.value})}
+                    onChange={(e) => setImmunizationForm({ ...immunizationForm, vaccineName: e.target.value })}
                     required
                     placeholder="e.g., BCG, Hepatitis B, Polio"
                     list="vaccines"
@@ -489,8 +448,6 @@ const PaediatricDashboard = () => {
                     <option value="Yellow Fever" />
                     <option value="DPT Booster" />
                     <option value="HPV" />
-                    <option value="Tdap" />
-                    <option value="Meningococcal" />
                   </datalist>
                 </div>
 
@@ -500,7 +457,7 @@ const PaediatricDashboard = () => {
                     <input
                       type="number"
                       value={immunizationForm.doseNumber}
-                      onChange={(e) => setImmunizationForm({...immunizationForm, doseNumber: parseInt(e.target.value) || 1})}
+                      onChange={(e) => setImmunizationForm({ ...immunizationForm, doseNumber: parseInt(e.target.value) || 1 })}
                       min="1"
                     />
                   </div>
@@ -508,7 +465,7 @@ const PaediatricDashboard = () => {
                     <label>Route</label>
                     <select
                       value={immunizationForm.route}
-                      onChange={(e) => setImmunizationForm({...immunizationForm, route: e.target.value})}
+                      onChange={(e) => setImmunizationForm({ ...immunizationForm, route: e.target.value })}
                     >
                       <option value="IM">Intramuscular (IM)</option>
                       <option value="SC">Subcutaneous (SC)</option>
@@ -523,7 +480,7 @@ const PaediatricDashboard = () => {
                   <input
                     type="datetime-local"
                     value={immunizationForm.administrationDate}
-                    onChange={(e) => setImmunizationForm({...immunizationForm, administrationDate: e.target.value})}
+                    onChange={(e) => setImmunizationForm({ ...immunizationForm, administrationDate: e.target.value })}
                     required
                   />
                 </div>
@@ -534,7 +491,7 @@ const PaediatricDashboard = () => {
                     <input
                       type="text"
                       value={immunizationForm.site}
-                      onChange={(e) => setImmunizationForm({...immunizationForm, site: e.target.value})}
+                      onChange={(e) => setImmunizationForm({ ...immunizationForm, site: e.target.value })}
                       placeholder="e.g., Deltoid, Thigh"
                     />
                   </div>
@@ -543,7 +500,7 @@ const PaediatricDashboard = () => {
                     <input
                       type="text"
                       value={immunizationForm.batchNumber}
-                      onChange={(e) => setImmunizationForm({...immunizationForm, batchNumber: e.target.value})}
+                      onChange={(e) => setImmunizationForm({ ...immunizationForm, batchNumber: e.target.value })}
                       placeholder="e.g., BATCH-001"
                     />
                   </div>
@@ -555,7 +512,7 @@ const PaediatricDashboard = () => {
                     <input
                       type="date"
                       value={immunizationForm.expiryDate}
-                      onChange={(e) => setImmunizationForm({...immunizationForm, expiryDate: e.target.value})}
+                      onChange={(e) => setImmunizationForm({ ...immunizationForm, expiryDate: e.target.value })}
                     />
                   </div>
                   <div className="form-group">
@@ -563,7 +520,7 @@ const PaediatricDashboard = () => {
                     <input
                       type="date"
                       value={immunizationForm.nextDueDate}
-                      onChange={(e) => setImmunizationForm({...immunizationForm, nextDueDate: e.target.value})}
+                      onChange={(e) => setImmunizationForm({ ...immunizationForm, nextDueDate: e.target.value })}
                     />
                   </div>
                 </div>
@@ -572,15 +529,128 @@ const PaediatricDashboard = () => {
                   <label>Notes</label>
                   <textarea
                     value={immunizationForm.notes}
-                    onChange={(e) => setImmunizationForm({...immunizationForm, notes: e.target.value})}
+                    onChange={(e) => setImmunizationForm({ ...immunizationForm, notes: e.target.value })}
                     rows="2"
                     placeholder="Additional notes..."
                   />
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowImmunizationModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Record Immunization</button>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowImmunizationForm(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" style={{ background: '#10b981' }}>
+                  Record Immunization
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          MILESTONE FORM MODAL
+          ============================================================ */}
+      {showMilestoneForm && (
+        <div className="modal-overlay" onClick={() => setShowMilestoneForm(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '550px', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div className="modal-header">
+              <h3>📋 Record Developmental Milestone</h3>
+              <button className="modal-close" onClick={() => setShowMilestoneForm(false)}>×</button>
+            </div>
+            <form onSubmit={handleMilestoneSubmit}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label>Patient *</label>
+                  <select
+                    value={milestoneForm.patientId}
+                    onChange={(e) => setMilestoneForm({ ...milestoneForm, patientId: e.target.value })}
+                    required
+                  >
+                    <option value="">Select Patient...</option>
+                    {patients.map(p => (
+                      <option key={p.id} value={p.id}>{p.hospitalId} - {p.firstName} {p.lastName}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Milestone *</label>
+                  <select
+                    value={milestoneForm.milestone}
+                    onChange={(e) => setMilestoneForm({ ...milestoneForm, milestone: e.target.value })}
+                    required
+                  >
+                    <option value="">Select Milestone...</option>
+                    <optgroup label="Gross Motor">
+                      <option value="Lifts Head">Lifts Head</option>
+                      <option value="Rolls Over">Rolls Over</option>
+                      <option value="Sits Without Support">Sits Without Support</option>
+                      <option value="Crawls">Crawls</option>
+                      <option value="Stands With Support">Stands With Support</option>
+                      <option value="Walks With Support">Walks With Support</option>
+                      <option value="Walks Independently">Walks Independently</option>
+                      <option value="Runs">Runs</option>
+                    </optgroup>
+                    <optgroup label="Fine Motor">
+                      <option value="Grasps Objects">Grasps Objects</option>
+                      <option value="Picks Up Small Objects">Picks Up Small Objects</option>
+                      <option value="Draws Scribbles">Draws Scribbles</option>
+                    </optgroup>
+                    <optgroup label="Language">
+                      <option value="Coos">Coos</option>
+                      <option value="Babbles">Babbles</option>
+                      <option value="Says First Word">Says First Word</option>
+                      <option value="Uses 2-3 Words">Uses 2-3 Words</option>
+                      <option value="Speaks Sentences">Speaks Sentences</option>
+                    </optgroup>
+                    <optgroup label="Social">
+                      <option value="Smiles Socially">Smiles Socially</option>
+                      <option value="Recognizes Parents">Recognizes Parents</option>
+                      <option value="Waves Bye-Bye">Waves Bye-Bye</option>
+                      <option value="Plays with Others">Plays with Others</option>
+                    </optgroup>
+                  </select>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Age at Milestone (Months) *</label>
+                    <input
+                      type="number"
+                      value={milestoneForm.ageInMonths}
+                      onChange={(e) => setMilestoneForm({ ...milestoneForm, ageInMonths: e.target.value })}
+                      placeholder="e.g., 12"
+                      min="0"
+                      max="216"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Status</label>
+                    <select
+                      value={milestoneForm.achieved ? 'yes' : 'no'}
+                      onChange={(e) => setMilestoneForm({ ...milestoneForm, achieved: e.target.value === 'yes' })}
+                    >
+                      <option value="yes">✅ Achieved</option>
+                      <option value="no">⚠️ Not Yet Achieved</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label>Notes</label>
+                  <textarea
+                    value={milestoneForm.notes}
+                    onChange={(e) => setMilestoneForm({ ...milestoneForm, notes: e.target.value })}
+                    rows="3"
+                    placeholder="Observations, concerns, or details..."
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setShowMilestoneForm(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" style={{ background: '#8b5cf6' }}>
+                  Save Milestone
+                </button>
               </div>
             </form>
           </div>
