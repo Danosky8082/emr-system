@@ -14112,6 +14112,225 @@ app.post('/api/paediatric/milestone', authenticate, authorize('Admin', 'Paediatr
   }
 });
 
+// ============================================================
+// PAEDIATRICS — Growth Records & Milestones
+// ============================================================
+app.get('/api/paediatric/patients', authenticate, authorize('Admin', 'Paediatrician', 'Doctor', 'Nurse'), async (req, res) => {
+  try {
+    const patients = await req.db.patient.findMany({
+      where: { isArchived: false },
+      include: {
+        immunizations: { orderBy: { administrationDate: 'desc' }, take: 1 },
+        vitalSigns: { orderBy: { recordedAt: 'desc' }, take: 1 },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(patients);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/paediatric/growth/:patientId', authenticate, async (req, res) => {
+  try {
+    const { patientId } = req.params;
+    const records = await req.db.growthRecord.findMany({
+      where: { patientId, tenantId: req.tenantId },
+      orderBy: { measuredAt: 'asc' },
+    });
+    res.json({
+      growthData: records.map(r => ({
+        date: r.measuredAt,
+        ageInMonths: r.ageInMonths,
+        weight: r.weight,
+        height: r.height,
+        headCircumf: r.headCircumf,
+        bmi: r.bmi,
+        notes: r.notes,
+      })),
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/paediatric/growth', authenticate, authorize('Admin', 'Paediatrician', 'Doctor', 'Nurse'), async (req, res) => {
+  try {
+    const { patientId, ageInMonths, weight, height, headCircumf, notes } = req.body;
+    let bmi = null;
+    if (weight && height) {
+      const heightM = height / 100;
+      bmi = +(weight / (heightM * heightM)).toFixed(1);
+    }
+    const record = await req.db.growthRecord.create({
+      data: {
+        tenantId: req.tenantId,
+        patientId,
+        ageInMonths: parseInt(ageInMonths),
+        weight: weight ? parseFloat(weight) : null,
+        height: height ? parseFloat(height) : null,
+        headCircumf: headCircumf ? parseFloat(headCircumf) : null,
+        bmi,
+        notes: notes || null,
+        recordedById: req.user.id,
+      },
+    });
+    res.status(201).json(record);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/paediatric/immunizations/:patientId', authenticate, async (req, res) => {
+  try {
+    const { patientId } = req.params;
+    const patient = await req.db.patient.findUnique({
+      where: { id: patientId },
+      include: { immunizations: true },
+    });
+    if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+    const dob = new Date(patient.dateOfBirth);
+    const ageMonths = Math.floor((Date.now() - dob.getTime()) / (1000 * 60 * 60 * 24 * 30));
+
+    const EPI_SCHEDULE = [
+      { vaccine: 'BCG', dueAge: 'At birth', dueMonths: 0 },
+      { vaccine: 'Hepatitis B (0)', dueAge: 'At birth', dueMonths: 0 },
+      { vaccine: 'OPV 0', dueAge: 'At birth', dueMonths: 0 },
+      { vaccine: 'OPV 1', dueAge: '6 weeks', dueMonths: 1.5 },
+      { vaccine: 'Pentavalent 1', dueAge: '6 weeks', dueMonths: 1.5 },
+      { vaccine: 'PCV 1', dueAge: '6 weeks', dueMonths: 1.5 },
+      { vaccine: 'Rotavirus 1', dueAge: '6 weeks', dueMonths: 1.5 },
+      { vaccine: 'OPV 2', dueAge: '10 weeks', dueMonths: 2.5 },
+      { vaccine: 'Pentavalent 2', dueAge: '10 weeks', dueMonths: 2.5 },
+      { vaccine: 'PCV 2', dueAge: '10 weeks', dueMonths: 2.5 },
+      { vaccine: 'Rotavirus 2', dueAge: '10 weeks', dueMonths: 2.5 },
+      { vaccine: 'OPV 3', dueAge: '14 weeks', dueMonths: 3.5 },
+      { vaccine: 'Pentavalent 3', dueAge: '14 weeks', dueMonths: 3.5 },
+      { vaccine: 'PCV 3', dueAge: '14 weeks', dueMonths: 3.5 },
+      { vaccine: 'Measles 1 (MR)', dueAge: '9 months', dueMonths: 9 },
+      { vaccine: 'Yellow Fever', dueAge: '9 months', dueMonths: 9 },
+      { vaccine: 'Measles 2 (MR)', dueAge: '15 months', dueMonths: 15 },
+      { vaccine: 'Meningococcal A', dueAge: '15 months', dueMonths: 15 },
+    ];
+
+    const schedule = EPI_SCHEDULE.map(item => {
+      const given = patient.immunizations.some(imm =>
+        imm.vaccineName?.toLowerCase().includes(item.vaccine.split(' ')[0].toLowerCase())
+      );
+      return {
+        vaccine: item.vaccine,
+        dueAge: item.dueAge,
+        given,
+        overdue: !given && ageMonths > item.dueMonths,
+      };
+    });
+
+    res.json({ schedule, ageMonths });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/paediatric/milestones/:patientId', authenticate, async (req, res) => {
+  try {
+    const records = await req.db.milestone.findMany({
+      where: { patientId: req.params.patientId, tenantId: req.tenantId },
+      orderBy: { ageInMonths: 'asc' },
+    });
+    res.json(records);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/paediatric/milestone', authenticate, authorize('Admin', 'Paediatrician', 'Doctor', 'Nurse'), async (req, res) => {
+  try {
+    const { patientId, category, milestone, ageInMonths, achieved, notes } = req.body;
+    if (!patientId || !milestone) {
+      return res.status(400).json({ error: 'Patient and milestone are required' });
+    }
+    const record = await req.db.milestone.create({
+      data: {
+        tenantId: req.tenantId,
+        patientId,
+        category: category || 'General',
+        milestone,
+        ageInMonths: parseInt(ageInMonths),
+        achieved: achieved !== false,
+        notes: notes || null,
+        recordedById: req.user.id,
+      },
+    });
+    res.status(201).json(record);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ============================================================
+// DENTAL — Interactive Chart
+// ============================================================
+app.get('/api/dental/chart/:patientId', authenticate, async (req, res) => {
+  try {
+    const records = await req.db.dentalRecord.findMany({
+      where: { patientId: req.params.patientId, tenantId: req.tenantId },
+      orderBy: { examinationDate: 'desc' },
+    });
+
+    // Build a 32-tooth chart (1-32)
+    const chart = Array.from({ length: 32 }, (_, i) => ({
+      toothNumber: i + 1,
+      condition: 'Healthy',
+      procedure: null,
+      notes: null,
+      history: [],
+    }));
+
+    records.forEach(r => {
+      const idx = r.toothNumber - 1;
+      if (idx >= 0 && idx < 32) {
+        chart[idx].condition = r.condition;
+        chart[idx].procedure = r.procedure;
+        chart[idx].notes = r.notes;
+        chart[idx].history.push({
+          date: r.examinationDate,
+          condition: r.condition,
+          procedure: r.procedure,
+        });
+      }
+    });
+
+    res.json({ chart, records });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/dental/record', authenticate, authorize('Admin', 'Dentist'), async (req, res) => {
+  try {
+    const { patientId, toothNumber, condition, procedure, treatmentPlan, notes } = req.body;
+    if (!patientId || !toothNumber || !condition) {
+      return res.status(400).json({ error: 'Patient, tooth number, and condition are required' });
+    }
+    const record = await req.db.dentalRecord.create({
+      data: {
+        tenantId: req.tenantId,
+        patientId,
+        toothNumber: parseInt(toothNumber),
+        condition,
+        procedure: procedure || null,
+        treatmentPlan: treatmentPlan || null,
+        notes: notes || null,
+        recordedById: req.user.id,
+      },
+    });
+    res.status(201).json(record);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // HELPER: Call this function inside other routes to trigger an alert!
 async function createNotification(tx, data) {
   return await tx.notification.create({

@@ -1,110 +1,119 @@
 // src/pages/DentalDashboard.jsx
-
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import axios from 'axios';
 import './Dashboard.css';
 import toast from 'react-hot-toast';
 import api from '../api/client';
 
+// FDI numbering laid out visually: 18-11 (upper right), 21-28 (upper left), 48-41 (lower right), 31-38 (lower left)
+// For simplicity: 32-tooth chart from 1 (upper right third molar) to 32 (lower left third molar)
+const TOOTH_LAYOUT = {
+  upperRight: [1, 2, 3, 4, 5, 6, 7, 8],
+  upperLeft: [9, 10, 11, 12, 13, 14, 15, 16],
+  lowerLeft: [17, 18, 19, 20, 21, 22, 23, 24],
+  lowerRight: [25, 26, 27, 28, 29, 30, 31, 32],
+};
+
+const CONDITION_COLORS = {
+  Healthy: { bg: '#d1fae5', color: '#065f46', border: '#10b981' },
+  Cavity: { bg: '#fee2e2', color: '#991b1b', border: '#ef4444' },
+  Filled: { bg: '#dbeafe', color: '#1e40af', border: '#3b82f6' },
+  Missing: { bg: '#f3f4f6', color: '#6b7280', border: '#9ca3af' },
+  Crown: { bg: '#fef3c7', color: '#92400e', border: '#f59e0b' },
+  Implant: { bg: '#e0e7ff', color: '#3730a3', border: '#8b5cf6' },
+};
+
 const DentalDashboard = () => {
-  const { token, user } = useAuth();
+  const { user } = useAuth();
   const [patients, setPatients] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [selectedPatient, setSelectedPatient] = useState(null);
-  const [showProcedureModal, setShowProcedureModal] = useState(false);
-  const [showChartModal, setShowChartModal] = useState(false);
-  const [dentalChart, setDentalChart] = useState([]);
-  const [procedures, setProcedures] = useState([]);
-  
-  const [procedureForm, setProcedureForm] = useState({
-    patientId: '',
-    teethNumber: '',
-    condition: '',
+  const [chart, setChart] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const [showToothModal, setShowToothModal] = useState(false);
+  const [activeTooth, setActiveTooth] = useState(null);
+  const [toothForm, setToothForm] = useState({
+    condition: 'Healthy',
     procedure: '',
     treatmentPlan: '',
-    notes: ''
+    notes: '',
   });
 
+  useEffect(() => {
+    fetchPatients();
+  }, []);
+
   const fetchPatients = async () => {
-    setLoading(true);
     try {
       const res = await api.get('/dental/patients');
-      setPatients(res.data);
-    } catch (error) {
-      console.error('Fetch patients error:', error);
-      toast.error('Failed to load patients');
+      setPatients(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      // Fallback: use general patients
+      const res = await api.get('/patients');
+      setPatients(Array.isArray(res.data) ? res.data : []);
     } finally {
       setLoading(false);
     }
   };
 
-  const fetchProcedures = async () => {
+  const loadChart = async (patient) => {
     try {
-      const res = await api.get('/dental/procedures');
-      setProcedures(res.data);
-    } catch (error) {
-      console.error('Fetch procedures error:', error);
-    }
-  };
-
-  const fetchDentalChart = async (patientId) => {
-    try {
-      const res = await api.get(`/dental/chart/${patientId}`);
-      setDentalChart(res.data.chart);
-      setSelectedPatient(patients.find(p => p.id === patientId));
-      setShowChartModal(true);
-    } catch (error) {
-      console.error('Fetch chart error:', error);
+      const res = await api.get(`/dental/chart/${patient.id}`);
+      setChart(res.data.chart);
+      setSelectedPatient(patient);
+    } catch {
       toast.error('Failed to load dental chart');
     }
   };
 
-  const handleProcedureSubmit = async (e) => {
+  const openTooth = (tooth) => {
+    setActiveTooth(tooth);
+    setToothForm({
+      condition: tooth.condition,
+      procedure: tooth.procedure || '',
+      treatmentPlan: '',
+      notes: tooth.notes || '',
+    });
+    setShowToothModal(true);
+  };
+
+  const saveTooth = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/dental', {
-        patientId: procedureForm.patientId,
-        teethNumber: procedureForm.teethNumber,
-        condition: procedureForm.condition,
-        procedure: procedureForm.procedure,
-        treatmentPlan: procedureForm.treatmentPlan,
-        notes: procedureForm.notes
+      await api.post('/dental/record', {
+        patientId: selectedPatient.id,
+        toothNumber: activeTooth.toothNumber,
+        ...toothForm,
       });
-      
-      toast.success('Dental procedure recorded successfully!');
-      setShowProcedureModal(false);
-      setProcedureForm({
-        patientId: '',
-        teethNumber: '',
-        condition: '',
-        procedure: '',
-        treatmentPlan: '',
-        notes: ''
-      });
-      fetchPatients();
-    } catch (error) {
-      toast.error('Failed to record procedure');
+      toast.success(`Tooth #${activeTooth.toothNumber} updated`);
+      setShowToothModal(false);
+      loadChart(selectedPatient);
+    } catch {
+      toast.error('Failed to save tooth record');
     }
   };
 
-  useEffect(() => {
-    if (token) {
-      fetchPatients();
-      fetchProcedures();
-    }
-  }, [token]);
-
-  const getToothColor = (tooth) => {
-    const colors = {
-      healthy: '#10b981',
-      cavity: '#ef4444',
-      filled: '#f59e0b',
-      missing: '#6b7280',
-      crown: '#8b5cf6',
-      treated: '#3b82f6'
-    };
-    return colors[tooth.status] || '#e5e7eb';
+  const renderTooth = (num) => {
+    const tooth = chart[num - 1] || { condition: 'Healthy' };
+    const style = CONDITION_COLORS[tooth.condition] || CONDITION_COLORS.Healthy;
+    return (
+      <button
+        key={num}
+        onClick={() => openTooth(tooth)}
+        style={{
+          width: '44px', height: '44px', borderRadius: '8px',
+          border: `2px solid ${style.border}`,
+          background: style.bg, color: style.color,
+          fontWeight: 'bold', fontSize: '12px', cursor: 'pointer',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+          transition: 'transform 0.15s',
+        }}
+        title={`Tooth #${num}: ${tooth.condition}`}
+      >
+        <span>🦷</span>
+        <span>{num}</span>
+      </button>
+    );
   };
 
   if (loading) return <div className="spinner" />;
@@ -113,330 +122,127 @@ const DentalDashboard = () => {
     <div className="dashboard">
       <div className="page-header">
         <h2>🦷 Dental Clinic</h2>
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button 
-            className="btn btn-primary"
-            onClick={() => {
-              setProcedureForm({ ...procedureForm, patientId: '' });
-              setShowProcedureModal(true);
-            }}
-          >
-            ➕ New Procedure
-          </button>
-          <button className="btn btn-secondary" onClick={fetchPatients}>
-            🔄 Refresh
-          </button>
-        </div>
         <p style={{ color: '#6b7280', fontSize: '14px' }}>
           👤 {user?.firstName} {user?.lastName} - {user?.role}
         </p>
       </div>
 
-      {/* Stats */}
-      <div className="stats-grid">
-        <div className="stat-card" style={{ borderLeft: '4px solid #3b82f6' }}>
-          <div className="stat-icon">🦷</div>
-          <div className="stat-info">
-            <div className="stat-value">{patients.length}</div>
-            <div className="stat-label">Total Patients</div>
-          </div>
-        </div>
-        <div className="stat-card" style={{ borderLeft: '4px solid #10b981' }}>
-          <div className="stat-icon">✅</div>
-          <div className="stat-info">
-            <div className="stat-value">{patients.filter(p => p.dental_records?.[0]?.condition === 'treated').length}</div>
-            <div className="stat-label">Treated</div>
-          </div>
-        </div>
-        <div className="stat-card" style={{ borderLeft: '4px solid #f59e0b' }}>
-          <div className="stat-icon">📋</div>
-          <div className="stat-info">
-            <div className="stat-value">{patients.filter(p => p.dental_records?.[0]?.condition === 'cavity').length}</div>
-            <div className="stat-label">Needs Treatment</div>
-          </div>
-        </div>
+      {/* Patient selector */}
+      <div style={{ background: 'white', padding: '16px 20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+        <label style={{ fontWeight: '600', marginRight: '12px' }}>Select Patient:</label>
+        <select
+          value={selectedPatient?.id || ''}
+          onChange={(e) => {
+            const p = patients.find(x => x.id === e.target.value);
+            if (p) loadChart(p);
+          }}
+          style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', minWidth: '300px' }}
+        >
+          <option value="">— Choose a patient —</option>
+          {patients.map(p => (
+            <option key={p.id} value={p.id}>{p.hospitalId} — {p.firstName} {p.lastName}</option>
+          ))}
+        </select>
       </div>
 
-      {/* Patients Table */}
-      <div className="table-container">
-        <table>
-          <thead>
-            <tr>
-              <th>Hospital ID</th>
-              <th>Patient Name</th>
-              <th>Last Visit</th>
-              <th>Last Procedure</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {patients.length > 0 ? (
-              patients.map(p => {
-                const lastRecord = p.dental_records?.[0];
-                return (
-                  <tr key={p.id}>
-                    <td><strong>{p.hospitalId}</strong></td>
-                    <td>{p.firstName} {p.lastName}</td>
-                    <td>{lastRecord ? new Date(lastRecord.examinationDate).toLocaleDateString() : '—'}</td>
-                    <td>{lastRecord?.procedure || '—'}</td>
-                    <td>
-                      <span style={{
-                        padding: '4px 12px',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        background: lastRecord?.condition === 'cavity' ? '#fecaca' :
-                                   lastRecord?.condition === 'treated' ? '#d1fae5' : '#f3f4f6',
-                        color: lastRecord?.condition === 'cavity' ? '#991b1b' :
-                               lastRecord?.condition === 'treated' ? '#065f46' : '#374151'
-                      }}>
-                        {lastRecord?.condition || 'New'}
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={() => fetchDentalChart(p.id)}
-                          style={{
-                            background: '#0f3460',
-                            color: 'white',
-                            border: 'none',
-                            padding: '4px 10px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontSize: '11px',
-                            fontWeight: '600'
-                          }}
-                        >
-                          📊 Chart
-                        </button>
-                        <button
-                          className="btn btn-sm btn-secondary"
-                          onClick={() => {
-                            setProcedureForm({
-                              ...procedureForm,
-                              patientId: p.id
-                            });
-                            setShowProcedureModal(true);
-                          }}
-                          style={{
-                            background: '#10b981',
-                            color: 'white',
-                            border: 'none',
-                            padding: '4px 10px',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            fontSize: '11px',
-                            fontWeight: '600'
-                          }}
-                        >
-                          🦷 Procedure
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            ) : (
-              <tr>
-                <td colSpan="6" className="text-center">
-                  No dental patients found. Record a dental procedure to start.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      {/* Dental Chart */}
+      {selectedPatient && (
+        <div style={{ background: 'white', padding: '24px', borderRadius: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+          <h3 style={{ marginTop: 0, textAlign: 'center', color: '#0f3460' }}>
+            🦷 {selectedPatient.firstName} {selectedPatient.lastName} — Dental Chart
+          </h3>
 
-      {/* Procedure Modal */}
-      {showProcedureModal && (
-        <div className="modal-overlay" onClick={() => setShowProcedureModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '550px' }}>
-            <div className="modal-header">
-              <h3>🦷 Record Dental Procedure</h3>
-              <button className="modal-close" onClick={() => setShowProcedureModal(false)}>×</button>
+          {/* Upper Right + Upper Left */}
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '32px', marginTop: '24px' }}>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {TOOTH_LAYOUT.upperRight.map(num => renderTooth(num))}
             </div>
-            <form onSubmit={handleProcedureSubmit}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label>Patient</label>
-                  <select
-                    value={procedureForm.patientId}
-                    onChange={(e) => setProcedureForm({...procedureForm, patientId: e.target.value})}
-                    required
-                  >
-                    <option value="">Select Patient...</option>
-                    {patients.map(p => (
-                      <option key={p.id} value={p.id}>
-                        {p.hospitalId} - {p.firstName} {p.lastName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            <div style={{ borderLeft: '2px dashed #d1d5db', margin: '0 8px' }} />
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {TOOTH_LAYOUT.upperLeft.map(num => renderTooth(num))}
+            </div>
+          </div>
 
-                <div className="form-group">
-                  <label>Teeth Number</label>
-                  <input
-                    type="text"
-                    value={procedureForm.teethNumber}
-                    onChange={(e) => setProcedureForm({...procedureForm, teethNumber: e.target.value})}
-                    placeholder="e.g., 11, 12, 21 (FDI numbering)"
-                  />
-                  <small>Use FDI numbering: 1-32 (1=upper right, 16=upper left, 17=lower left, 32=lower right)</small>
-                </div>
+          {/* Divider */}
+          <div style={{ borderTop: '2px dashed #d1d5db', margin: '24px 0' }} />
 
-                <div className="form-group">
-                  <label>Condition</label>
-                  <select
-                    value={procedureForm.condition}
-                    onChange={(e) => setProcedureForm({...procedureForm, condition: e.target.value})}
-                    required
-                  >
-                    <option value="">Select Condition...</option>
-                    <option value="Cavity">🦷 Cavity</option>
-                    <option value="Filling">🔄 Filling</option>
-                    <option value="Crown">👑 Crown</option>
-                    <option value="Extraction">🔧 Extraction</option>
-                    <option value="Root Canal">🩺 Root Canal</option>
-                    <option value="Cleaning">🧹 Cleaning</option>
-                    <option value="Whitening">✨ Whitening</option>
-                    <option value="Other">📌 Other</option>
-                  </select>
-                </div>
+          {/* Lower Left + Lower Right */}
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '32px' }}>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {TOOTH_LAYOUT.lowerLeft.map(num => renderTooth(num))}
+            </div>
+            <div style={{ borderLeft: '2px dashed #d1d5db', margin: '0 8px' }} />
+            <div style={{ display: 'flex', gap: '4px' }}>
+              {TOOTH_LAYOUT.lowerRight.map(num => renderTooth(num))}
+            </div>
+          </div>
 
-                <div className="form-group">
-                  <label>Procedure</label>
-                  <select
-                    value={procedureForm.procedure}
-                    onChange={(e) => setProcedureForm({...procedureForm, procedure: e.target.value})}
-                  >
-                    <option value="">Select Procedure...</option>
-                    {procedures.map(p => (
-                      <option key={p.code} value={p.name}>
-                        {p.code} - {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label>Treatment Plan</label>
-                  <input
-                    type="text"
-                    value={procedureForm.treatmentPlan}
-                    onChange={(e) => setProcedureForm({...procedureForm, treatmentPlan: e.target.value})}
-                    placeholder="e.g., Fill cavity, Crown placement"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>Notes</label>
-                  <textarea
-                    value={procedureForm.notes}
-                    onChange={(e) => setProcedureForm({...procedureForm, notes: e.target.value})}
-                    rows="2"
-                    placeholder="Additional notes..."
-                  />
-                </div>
+          {/* Legend */}
+          <div style={{ marginTop: '24px', display: 'flex', gap: '16px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {Object.entries(CONDITION_COLORS).map(([name, c]) => (
+              <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                <div style={{ width: '16px', height: '16px', background: c.bg, border: `2px solid ${c.border}`, borderRadius: '4px' }} />
+                <span style={{ color: c.color, fontWeight: '600' }}>{name}</span>
               </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowProcedureModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Record Procedure</button>
-              </div>
-            </form>
+            ))}
           </div>
         </div>
       )}
 
-      {/* Dental Chart Modal */}
-      {showChartModal && selectedPatient && (
-        <div className="modal-overlay" onClick={() => setShowChartModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '800px' }}>
+      {/* Tooth Modal */}
+      {showToothModal && activeTooth && (
+        <div className="modal-overlay" onClick={() => setShowToothModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '500px' }}>
             <div className="modal-header">
-              <h3>🦷 Dental Chart - {selectedPatient.firstName} {selectedPatient.lastName}</h3>
-              <button className="modal-close" onClick={() => setShowChartModal(false)}>×</button>
+              <h3>🦷 Tooth #{activeTooth.toothNumber}</h3>
+              <button className="modal-close" onClick={() => setShowToothModal(false)}>×</button>
             </div>
-            <div className="modal-body">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '6px', marginBottom: '20px' }}>
-                {/* Upper Teeth (1-16) */}
-                {dentalChart.slice(0, 16).map((tooth, index) => (
-                  <div key={index} style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    padding: '8px 4px',
-                    background: getToothColor(tooth),
-                    borderRadius: '4px',
-                    color: 'white',
-                    fontSize: '12px',
-                    fontWeight: 'bold',
-                    minHeight: '50px',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    transition: 'transform 0.2s'
-                  }}
-                  onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.1)'}
-                  onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
-                  onClick={() => {
-                    alert(`Tooth ${tooth.toothNumber}\nStatus: ${tooth.status}\nProcedures: ${tooth.procedures.join(', ') || 'None'}`);
-                  }}
+            <form onSubmit={saveTooth}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label>Condition *</label>
+                  <select
+                    value={toothForm.condition}
+                    onChange={(e) => setToothForm({ ...toothForm, condition: e.target.value })}
+                    required
                   >
-                    <span>{tooth.toothNumber}</span>
-                    <span style={{ fontSize: '8px', opacity: 0.8 }}>{tooth.status}</span>
-                  </div>
-                ))}
+                    {Object.keys(CONDITION_COLORS).map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Procedure Performed</label>
+                  <input
+                    type="text"
+                    value={toothForm.procedure}
+                    onChange={(e) => setToothForm({ ...toothForm, procedure: e.target.value })}
+                    placeholder="e.g., Composite filling, Root canal"
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Treatment Plan</label>
+                  <textarea
+                    value={toothForm.treatmentPlan}
+                    onChange={(e) => setToothForm({ ...toothForm, treatmentPlan: e.target.value })}
+                    rows="2"
+                    placeholder="Next steps, follow-up..."
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Notes</label>
+                  <textarea
+                    value={toothForm.notes}
+                    onChange={(e) => setToothForm({ ...toothForm, notes: e.target.value })}
+                    rows="2"
+                  />
+                </div>
               </div>
-
-              <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-                <span style={{ fontSize: '14px', fontWeight: '600' }}>⌄ LOWER TEETH ⌄</span>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setShowToothModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Save Record</button>
               </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '6px' }}>
-                {/* Lower Teeth (17-32) */}
-                {dentalChart.slice(16, 32).map((tooth, index) => (
-                  <div key={index} style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    padding: '8px 4px',
-                    background: getToothColor(tooth),
-                    borderRadius: '4px',
-                    color: 'white',
-                    fontSize: '12px',
-                    fontWeight: 'bold',
-                    minHeight: '50px',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    transition: 'transform 0.2s'
-                  }}
-                  onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.1)'}
-                  onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
-                  onClick={() => {
-                    alert(`Tooth ${tooth.toothNumber}\nStatus: ${tooth.status}\nProcedures: ${tooth.procedures.join(', ') || 'None'}`);
-                  }}
-                  >
-                    <span>{tooth.toothNumber}</span>
-                    <span style={{ fontSize: '8px', opacity: 0.8 }}>{tooth.status}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Legend */}
-              <div style={{ display: 'flex', gap: '16px', marginTop: '20px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                <span><span style={{ display: 'inline-block', width: '16px', height: '16px', background: '#10b981', borderRadius: '4px' }}></span> Healthy</span>
-                <span><span style={{ display: 'inline-block', width: '16px', height: '16px', background: '#ef4444', borderRadius: '4px' }}></span> Cavity</span>
-                <span><span style={{ display: 'inline-block', width: '16px', height: '16px', background: '#f59e0b', borderRadius: '4px' }}></span> Filled</span>
-                <span><span style={{ display: 'inline-block', width: '16px', height: '16px', background: '#6b7280', borderRadius: '4px' }}></span> Missing</span>
-                <span><span style={{ display: 'inline-block', width: '16px', height: '16px', background: '#8b5cf6', borderRadius: '4px' }}></span> Crown</span>
-                <span><span style={{ display: 'inline-block', width: '16px', height: '16px', background: '#3b82f6', borderRadius: '4px' }}></span> Treated</span>
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setShowChartModal(false)}>Close</button>
-              <button className="btn btn-primary" onClick={() => window.print()}>🖨️ Print Chart</button>
-            </div>
+            </form>
           </div>
         </div>
       )}

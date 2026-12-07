@@ -107,6 +107,8 @@ model Hospital {
   StaffLeaveEntitlement staff_leave_entitlements[]
   StaffTraining         staff_trainings[]
   Notification          Notification[]
+  GrowthRecord          GrowthRecord[]
+  Milestone             Milestone[]
 
   // ── Soft delete (added for platform delete safety) ──
   deletedAt    DateTime?
@@ -116,6 +118,7 @@ model Hospital {
   // ── Staff ID template (added for short-number login) ──
   StaffIdTemplate StaffIdTemplate?
   Training        trainings[]
+  dentalRecords   DentalRecord[]
 }
 
 model StaffIdTemplate {
@@ -763,6 +766,9 @@ model Patient {
   optometry_records     optometry_records[]
   patient_notifications patient_notifications[]
   Notification          Notification[]
+  GrowthRecord          GrowthRecord[]
+  Milestone             Milestone[]
+  DentalRecord          DentalRecord[]
 
   @@unique([tenantId, hospitalId])
   @@unique([tenantId, email])
@@ -1740,4 +1746,66 @@ model Notification {
   Tenant  Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   Staff   Staff?   @relation(fields: [staffId], references: [id], onDelete: Cascade)
   Patient Patient? @relation(fields: [patientId], references: [id], onDelete: Cascade)
+}
+
+model GrowthRecord {
+  id           String   @id @default(cuid())
+  tenantId     String
+  patientId    String
+  ageInMonths  Int
+  weight       Float? // kg
+  height       Float? // cm
+  headCircumf  Float? // cm
+  bmi          Float?
+  measuredAt   DateTime @default(now())
+  notes        String?
+  recordedById String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  Tenant  Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, patientId])
+}
+
+model Milestone {
+  id           String   @id @default(cuid())
+  tenantId     String
+  patientId    String
+  category     String // "Gross Motor", "Fine Motor", "Language", "Social"
+  milestone    String
+  ageInMonths  Int
+  achieved     Boolean  @default(true)
+  achievedAt   DateTime @default(now())
+  notes        String?
+  recordedById String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  Tenant  Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, patientId])
+}
+
+model DentalRecord {
+  id              String   @id @default(cuid())
+  tenantId        String
+  patientId       String
+  toothNumber     Int // 1-32 FDI
+  condition       String // "Healthy", "Cavity", "Filled", "Missing", "Crown", "Implant"
+  procedure       String?
+  treatmentPlan   String?
+  notes           String?
+  examinationDate DateTime @default(now())
+  recordedById    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  Tenant  Hospital @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  Patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, patientId])
+  @@index([tenantId, toothNumber])
 }

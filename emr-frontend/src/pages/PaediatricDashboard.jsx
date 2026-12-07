@@ -13,9 +13,22 @@ const PaediatricDashboard = () => {
   // Selected patient for the side modals
   const [selectedPatient, setSelectedPatient] = useState(null);
 
-  // Growth Modal
+  // Growth Chart Modal (existing — read-only view)
   const [showGrowthModal, setShowGrowthModal] = useState(false);
   const [growthData, setGrowthData] = useState({});
+
+  // ============================================================
+  // ✅ NEW: Growth Form Modal (record a new measurement)
+  // ============================================================
+  const [showGrowthForm, setShowGrowthForm] = useState(false);
+  const [growthForm, setGrowthForm] = useState({
+    patientId: '',
+    ageInMonths: '',
+    weight: '',
+    height: '',
+    headCircumf: '',
+    notes: '',
+  });
 
   // Immunization Schedule Modal
   const [showScheduleModal, setShowScheduleModal] = useState(false);
@@ -67,7 +80,7 @@ const PaediatricDashboard = () => {
   }, []);
 
   // ============================================================
-  // GROWTH CHART
+  // GROWTH CHART (read-only modal)
   // ============================================================
   const fetchGrowthData = async (patientId) => {
     try {
@@ -78,6 +91,30 @@ const PaediatricDashboard = () => {
     } catch (error) {
       console.error('Fetch growth data error:', error);
       toast.error('Failed to load growth data');
+    }
+  };
+
+  // ============================================================
+  // ✅ NEW: GROWTH FORM SUBMIT
+  // ============================================================
+  const handleGrowthSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/paediatric/growth', growthForm);
+      toast.success('Growth record saved!');
+      setShowGrowthForm(false);
+      setGrowthForm({
+        patientId: '',
+        ageInMonths: '',
+        weight: '',
+        height: '',
+        headCircumf: '',
+        notes: '',
+      });
+      fetchPatients();
+    } catch (error) {
+      console.error('Growth submit error:', error);
+      toast.error(error.response?.data?.error || 'Failed to save growth record');
     }
   };
 
@@ -165,6 +202,17 @@ const PaediatricDashboard = () => {
       <div className="page-header">
         <h2>👶 Paediatrics Dashboard</h2>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          {/* ✅ NEW: Record Growth button */}
+          <button
+            className="btn btn-primary"
+            style={{ background: '#0f3460' }}
+            onClick={() => {
+              setGrowthForm(prev => ({ ...prev, patientId: '' }));
+              setShowGrowthForm(true);
+            }}
+          >
+            📈 Record Growth
+          </button>
           <button
             className="btn btn-primary"
             style={{ background: '#10b981' }}
@@ -213,7 +261,10 @@ const PaediatricDashboard = () => {
         <div className="stat-card" style={{ borderLeft: '4px solid #f59e0b' }}>
           <div className="stat-icon">📈</div>
           <div className="stat-info">
-            <div className="stat-value">{patients.filter(p => p.vitalSigns?.length > 0).length}</div>
+            {/* ✅ Count growth records if API returns them; fall back to vitalSigns */}
+            <div className="stat-value">
+              {patients.filter(p => (p.growthRecords?.length > 0) || (p.vitalSigns?.length > 0)).length}
+            </div>
             <div className="stat-label">Growth Tracked</div>
           </div>
         </div>
@@ -293,7 +344,7 @@ const PaediatricDashboard = () => {
       </div>
 
       {/* ============================================================
-          GROWTH MODAL
+          GROWTH CHART MODAL (read-only)
           ============================================================ */}
       {showGrowthModal && selectedPatient && (
         <div className="modal-overlay" onClick={() => setShowGrowthModal(false)}>
@@ -327,7 +378,114 @@ const PaediatricDashboard = () => {
             </div>
             <div className="modal-footer">
               <button className="btn btn-secondary" onClick={() => setShowGrowthModal(false)}>Close</button>
+              {/* ✅ NEW: Quick action to record a new measurement from the chart */}
+              <button
+                className="btn btn-primary"
+                style={{ background: '#0f3460' }}
+                onClick={() => {
+                  setGrowthForm(prev => ({ ...prev, patientId: selectedPatient.id }));
+                  setShowGrowthModal(false);
+                  setShowGrowthForm(true);
+                }}
+              >
+                📈 Record New Measurement
+              </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          ✅ NEW: GROWTH FORM MODAL
+          ============================================================ */}
+      {showGrowthForm && (
+        <div className="modal-overlay" onClick={() => setShowGrowthForm(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '550px', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div className="modal-header">
+              <h3>📈 Record Growth Measurement</h3>
+              <button className="modal-close" onClick={() => setShowGrowthForm(false)}>×</button>
+            </div>
+            <form onSubmit={handleGrowthSubmit}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label>Patient *</label>
+                  <select
+                    value={growthForm.patientId}
+                    onChange={(e) => setGrowthForm({ ...growthForm, patientId: e.target.value })}
+                    required
+                  >
+                    <option value="">Select Patient...</option>
+                    {patients.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.hospitalId} - {p.firstName} {p.lastName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Age (months) *</label>
+                  <input
+                    type="number"
+                    value={growthForm.ageInMonths}
+                    onChange={(e) => setGrowthForm({ ...growthForm, ageInMonths: e.target.value })}
+                    required
+                    min="0"
+                    placeholder="e.g., 12"
+                  />
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Weight (kg)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={growthForm.weight}
+                      onChange={(e) => setGrowthForm({ ...growthForm, weight: e.target.value })}
+                      placeholder="e.g., 9.5"
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Height (cm)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={growthForm.height}
+                      onChange={(e) => setGrowthForm({ ...growthForm, height: e.target.value })}
+                      placeholder="e.g., 75.0"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label>Head Circumference (cm)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={growthForm.headCircumf}
+                    onChange={(e) => setGrowthForm({ ...growthForm, headCircumf: e.target.value })}
+                    placeholder="e.g., 45.0"
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>Notes</label>
+                  <textarea
+                    value={growthForm.notes}
+                    onChange={(e) => setGrowthForm({ ...growthForm, notes: e.target.value })}
+                    rows="2"
+                    placeholder="Additional observations..."
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setShowGrowthForm(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" style={{ background: '#0f3460' }}>
+                  Save Growth
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
