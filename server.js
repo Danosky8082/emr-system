@@ -14750,6 +14750,55 @@ app.get('/api/oncology/protocols', authenticate, (req, res) => {
   ]);
 });
 
+// ============================================================
+// PATCH /api/platform/hospitals/:id/trial
+// Update the trial end date for a hospital
+// ============================================================
+router.patch(
+  '/hospitals/:id/trial',
+  authenticatePlatform,
+  requirePlatformAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { trialEndsAt } = req.body;
+
+      console.log(`📅 [TRIAL] PATCH received for hospital ${id} → ${trialEndsAt}`);
+
+      if (!trialEndsAt) {
+        return res.status(400).json({ error: 'trialEndsAt is required' });
+      }
+
+      const parsed = new Date(trialEndsAt);
+      if (isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: 'Invalid date format' });
+      }
+
+      const hospital = await prisma.hospital.update({
+        where: { id },
+        data: { trialEndsAt: parsed },
+        select: { id: true, name: true, trialEndsAt: true },
+      });
+
+      console.log(`📅 [TRIAL] ✅ Updated ${hospital.name} → ${hospital.trialEndsAt}`);
+
+      res.json({
+        success: true,
+        hospitalId: hospital.id,
+        trialEndsAt: hospital.trialEndsAt,
+      });
+    } catch (err) {
+      console.error('❌ [TRIAL] Error:', err);
+      if (err.code === 'P2025') {
+        return res.status(404).json({ error: 'Hospital not found' });
+      }
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+module.exports = router;
+
 // HELPER: Call this function inside other routes to trigger an alert!
 async function createNotification(tx, data) {
   return await tx.notification.create({
