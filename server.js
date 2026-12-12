@@ -359,9 +359,13 @@ async function authenticate(req, res, next) {
     if (!tenantId) {
       return res.status(401).json({ error: 'Token missing tenant context. Please log in again.' });
     }
-    req.tenantId = tenantId;
+       req.tenantId = tenantId;
     req.db = getTenantPrisma(tenantId);
-    next();
+
+    // Trial / suspension / deletion check — 402s out on expired trials.
+    // Defined later in the file but function declarations hoist, so this
+    // works even though it appears after authenticate().
+    return checkTrialStatus(req, res, next);
   } catch (error) {
     if (error.name === 'JsonWebTokenError') {
       return res.status(401).json({ error: 'Invalid token' });
@@ -567,10 +571,12 @@ async function authenticatePatient(req, res, next) {
       });
     }
 
-    req.patient = decoded;
+        req.patient = decoded;
     req.tenantId = tenantId;
     req.db = getTenantPrisma(tenantId);
-    next();
+
+    // Trial / suspension / deletion check — applies to patient portal too.
+    return checkTrialStatus(req, res, next);
   } catch (error) {
     if (error.name === 'JsonWebTokenError') {
       return res.status(401).json({ error: 'Invalid token' });
@@ -581,6 +587,122 @@ async function authenticatePatient(req, res, next) {
     console.error('Patient auth error:', error);
     res.status(500).json({ error: 'Authentication error' });
   }
+}
+
+// ============================================================
+// TRIAL ENFORCEMENT
+//
+// Returns 402 with code TRIAL_EXPIRED when a hospital's trial
+// has lapsed. Exempts:
+//   - platform routes (never mounted with this middleware)
+//   - the login endpoints (checked inline — see /auth/login
+//     and /patient/login below)
+//   - the public hospital-by-slug lookup (checked inline,
+//     returns a flag so the frontend can show a banner)
+//
+// Fail-open on DB errors so a Prisma hiccup doesn't lock
+// every hospital out of the system.
+// ============================================================
+async function checkTrialStatus(req, res, next) {
+  try {
+    const tenantId = req.tenantId || req.user?.tenantId;
+    if (!tenantId) return next();
+
+    const hospital = await prisma.hospital.findUnique({
+      where: { id: tenantId },
+      select: {
+        id: true,
+        name: true,
+        plan: true,
+        trialEndsAt: true,
+        isActive: true,
+        deletedAt: true,
+      },
+    });
+
+    if (!hospital) {
+      return res.status(404).json({ error: 'Hospital not found' });
+    }
+
+    if (hospital.deletedAt) {
+      return res.status(403).json({
+        error: 'This hospital account has been deleted. Contact NexGen support.',
+        code: 'HOSPITAL_DELETED',
+      });
+    }
+
+    if (!hospital.isActive) {
+      return res.status(403).json({
+        error: 'This hospital account is suspended. Contact NexGen support.',
+        code: 'HOSPITAL_SUSPENDED',
+      });
+    }
+
+    const isTrial = hospital.plan === 'trial';
+    const expired =
+      isTrial &&
+      hospital.trialEndsAt &&
+      new Date(hospital.trialEndsAt).getTime() < Date.now();
+
+    if (expired) {
+      return res.status(402).json({
+        error:
+          'Your trial has expired. Please contact NexGen to activate a plan ' +
+          'or extend your trial. Your data is safe.',
+        code: 'TRIAL_EXPIRED',
+        trialEndsAt: hospital.trialEndsAt,
+        hospitalName: hospital.name,
+      });
+    }
+
+    req.hospital = hospital;
+    next();
+  } catch (err) {
+    console.error('❌ [TRIAL] Middleware error (failing open):', err);
+    next();
+  }
+}
+
+// Helper: reusable check for endpoints that don't use authenticate()
+// (login, public lookups). Returns { blocked: true, status, body } or null.
+async function evaluateTrialBlock(hospital) {
+  if (!hospital) return null;
+  if (hospital.deletedAt) {
+    return {
+      status: 403,
+      body: {
+        error: 'This hospital account has been deleted. Contact NexGen support.',
+        code: 'HOSPITAL_DELETED',
+      },
+    };
+  }
+  if (!hospital.isActive) {
+    return {
+      status: 403,
+      body: {
+        error: `Hospital "${hospital.name}" is not active. Contact platform support.`,
+        code: 'HOSPITAL_SUSPENDED',
+      },
+    };
+  }
+  const expired =
+    hospital.plan === 'trial' &&
+    hospital.trialEndsAt &&
+    new Date(hospital.trialEndsAt).getTime() < Date.now();
+  if (expired) {
+    return {
+      status: 402,
+      body: {
+        error:
+          'This hospital\'s trial has expired. Contact the hospital admin ' +
+          'or NexGen support to restore access.',
+        code: 'TRIAL_EXPIRED',
+        trialEndsAt: hospital.trialEndsAt,
+        hospitalName: hospital.name,
+      },
+    };
+  }
+  return null;
 }
 
 // ============================================================
@@ -846,15 +968,34 @@ try {
 }
 
 // ---------- 5f. Public hospital lookup by slug (no auth) ----------
+//
+// This endpoint feeds HospitalLogin.jsx and KioskMode. It must
+// ALWAYS return hospital branding (logo, colors, name) even when
+// the hospital is suspended or the trial has expired — otherwise
+// the login page has nothing to render and the user sees a
+// generic blank error.
+//
+// The frontend uses `isActive` + `trialExpired` to decide whether
+// to show the login form or a banner.
+//
 app.get('/api/hospitals/slug/:slug', async (req, res) => {
   try {
     const hospital = await prisma.hospital.findUnique({
       where: { slug: req.params.slug },
-      include: { Settings: true }
+      include: { Settings: true },
     });
-    if (!hospital || !hospital.isActive) {
-      return res.status(404).json({ error: 'Hospital not found or inactive' });
+
+    // Deleted = gone. Nothing to render.
+    if (!hospital || hospital.deletedAt) {
+      return res.status(404).json({ error: 'Hospital not found' });
     }
+
+    const isTrial = hospital.plan === 'trial';
+    const trialExpired =
+      isTrial &&
+      hospital.trialEndsAt &&
+      new Date(hospital.trialEndsAt).getTime() < Date.now();
+
     res.json({
       id: hospital.id,
       name: hospital.name,
@@ -867,12 +1008,20 @@ app.get('/api/hospitals/slug/:slug', async (req, res) => {
       primaryColor: hospital.primaryColor,
       secondaryColor: hospital.secondaryColor,
       status: hospital.status,
+
+      // ── NEW: enforcement flags ──
+      isActive: hospital.isActive,
+      plan: hospital.plan,
+      trialEndsAt: hospital.trialEndsAt,
+      trialExpired,        // frontend: show "trial expired" banner + disable form
+      suspended: !hospital.isActive && !hospital.deletedAt,
+
       settings: hospital.Settings ? {
         currencySymbol: hospital.Settings.currencySymbol,
         timezone: hospital.Settings.timezone,
         enablePatientPortal: hospital.Settings.enablePatientPortal,
         enableKioskMode: hospital.Settings.enableKioskMode,
-      } : null
+      } : null,
     });
   } catch (error) {
     console.error('Get hospital by slug error:', error);
@@ -984,13 +1133,21 @@ app.post('/api/auth/login', async (req, res) => {
           code: 'HOSPITAL_NOT_FOUND',
         });
       }
-      if (!hospital.isActive) {
-        return res.status(403).json({
-          error: `Hospital "${hospital.name}" is not active. Contact platform support.`,
-          code: 'HOSPITAL_SUSPENDED',
-        });
+            // Full hospital record for trial + status checks
+      const fullHospital = await prisma.hospital.findUnique({
+        where: { slug: hospitalSlug },
+        select: {
+          id: true, name: true, plan: true, trialEndsAt: true,
+          isActive: true, deletedAt: true,
+        },
+      });
+
+      const block = await evaluateTrialBlock(fullHospital);
+      if (block) {
+        return res.status(block.status).json(block.body);
       }
-      scopedTenantId = hospital.id;
+
+      scopedTenantId = fullHospital.id;
     }
 
     // ── Step 2: Try to find the staff ──
@@ -1587,6 +1744,21 @@ app.post('/api/patient/login', async (req, res) => {
         select: { id: true }
       });
       if (hospital) where.tenantId = hospital.id;
+    }
+
+     // ── NEW: trial / suspension check on the resolved tenant ──
+    if (where.tenantId) {
+      const tenantHospital = await prisma.hospital.findUnique({
+        where: { id: where.tenantId },
+        select: {
+          id: true, name: true, plan: true, trialEndsAt: true,
+          isActive: true, deletedAt: true,
+        },
+      });
+      const block = await evaluateTrialBlock(tenantHospital);
+      if (block) {
+        return res.status(block.status).json(block.body);
+      }
     }
     const patient = await prisma.patient.findFirst({ where });
     if (!patient) {
