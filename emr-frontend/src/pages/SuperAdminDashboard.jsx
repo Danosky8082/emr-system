@@ -1,8 +1,8 @@
 // src/pages/SuperAdminDashboard.jsx
 // ============================================================
-// ⚠️  PRE-LAUNCH TODO — TRIAL ENFORCEMENT
-// The "trial" plan is currently INFORMATIONAL ONLY. Nothing
-// blocks a hospital when their trial expires.
+// Trial enforcement is LIVE. Expired trials return 402
+// TRIAL_EXPIRED from all tenant-scoped API routes. Platform
+// admins can extend or clear trial dates from this dashboard.
 // ============================================================
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -321,6 +321,7 @@ const SuperAdminDashboard = () => {
   const [editForm, setEditForm] = useState({
     name: '', slug: '', code: '', usernamePrefix: '',
     email: '', phone: '', address: '', city: '', state: '', plan: 'trial',
+    trialEndsAt: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -347,12 +348,11 @@ const SuperAdminDashboard = () => {
     firstName: '', lastName: '', role: 'PlatformSupport',
   });
 
-  // ── NEW: Logo management ──────────────────────────────
+  // Logo management
   const [selectedHospital, setSelectedHospital] = useState(null);
   const [showLogoModal, setShowLogoModal] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const fileInputRef = useRef(null);
-  // ──────────────────────────────────────────────────────
 
   const apiClient = api;
 
@@ -410,7 +410,7 @@ const SuperAdminDashboard = () => {
   }, [token]);
 
   // ═══════════════════════════════════════════════════════
-  // QUICK ADD (unchanged)
+  // QUICK ADD
   // ═══════════════════════════════════════════════════════
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -475,30 +475,37 @@ const SuperAdminDashboard = () => {
   };
 
   const handleSaveEdit = async (e) => {
-  e.preventDefault();
-  if (!editingHospital) return;
-  setSavingEdit(true);
-  try {
-    // First update the base fields
-    await apiClient.patch(`/platform/hospitals/${editingHospital.id}`, editForm);
-
-    // Then update the trial end date if set
-    if (editForm.trialEndsAt) {
+    e.preventDefault();
+    if (!editingHospital) return;
+    setSavingEdit(true);
+    try {
+      // 1. Base fields (name, slug, plan, etc.)
+      //    Strip trialEndsAt — /hospitals/:id doesn't accept it; sending
+      //    it there would be silently ignored.
+      const { trialEndsAt, ...baseFields } = editForm;
       await apiClient.patch(
-        `/platform/hospitals/${editingHospital.id}/trial`,
-        { trialEndsAt: editForm.trialEndsAt }
+        `/platform/hospitals/${editingHospital.id}`,
+        baseFields
       );
-    }
 
-    toast.success('Hospital details updated');
-    setEditingHospital(null);
-    fetchData();
-  } catch (error) {
-    toast.error(error.response?.data?.error || 'Failed to save changes');
-  } finally {
-    setSavingEdit(false);
-  }
-};
+      // 2. Trial end date — the dedicated route, sent as null when cleared
+      //    so the backend can distinguish "clear" from "leave unchanged".
+      if (trialEndsAt !== undefined) {
+        await apiClient.patch(
+          `/platform/hospitals/${editingHospital.id}/trial`,
+          { trialEndsAt: trialEndsAt || null }
+        );
+      }
+
+      toast.success('Hospital details updated');
+      setEditingHospital(null);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to save changes');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   // ═══════════════════════════════════════════════════════
   // SOFT DELETE / RESTORE / HARD DELETE
@@ -600,7 +607,7 @@ const SuperAdminDashboard = () => {
   };
 
   // ═══════════════════════════════════════════════════════
-  // ONBOARDING (unchanged)
+  // ONBOARDING
   // ═══════════════════════════════════════════════════════
   const handleGetOnboardingLink = async (hospital) => {
     setOnboardingLinkFor(hospital);
@@ -626,7 +633,7 @@ const SuperAdminDashboard = () => {
   };
 
   // ═══════════════════════════════════════════════════════
-  // AUTO-ADVANCE (unchanged)
+  // AUTO-ADVANCE
   // ═══════════════════════════════════════════════════════
   const handleAutoAdvanceChange = async (hospitalId, value) => {
     const normalized = value === '' ? null : parseInt(value, 10);
@@ -652,7 +659,7 @@ const SuperAdminDashboard = () => {
   };
 
   // ═══════════════════════════════════════════════════════
-  // BACKFILLS (unchanged)
+  // BACKFILLS
   // ═══════════════════════════════════════════════════════
   const handleBackfillPermissions = async () => {
     if (!window.confirm(
@@ -687,7 +694,7 @@ const SuperAdminDashboard = () => {
   };
 
   // ═══════════════════════════════════════════════════════
-  // PLATFORM USERS (unchanged)
+  // PLATFORM USERS
   // ═══════════════════════════════════════════════════════
   const handleCreateUser = async (e) => {
     e.preventDefault();
@@ -755,12 +762,9 @@ const SuperAdminDashboard = () => {
   };
 
   // ═══════════════════════════════════════════════════════
-  // LOGO UPLOAD (NEW — ported from simpler dashboard)
-  // ═══════════════════════════════════════════════════════
-    // ═══════════════════════════════════════════════════════
   // LOGO UPLOAD
   // ═══════════════════════════════════════════════════════
-    const handleLogoUpload = async (e) => {
+  const handleLogoUpload = async (e) => {
     const file = e.target.files[0];
     if (!file || !selectedHospital) return;
 
@@ -771,7 +775,6 @@ const SuperAdminDashboard = () => {
     const toastId = toast.loading('Uploading logo...');
 
     try {
-      // ✅ CHANGED BACK TO /platform/
       const res = await apiClient.patch(
         `/platform/hospitals/${selectedHospital.id}/logo`,
         formData,
@@ -795,26 +798,25 @@ const SuperAdminDashboard = () => {
   };
 
   const handleRemoveLogo = async () => {
-  if (!selectedHospital) return;
-  if (!window.confirm("Remove this hospital's custom logo?")) return;
+    if (!selectedHospital) return;
+    if (!window.confirm("Remove this hospital's custom logo?")) return;
 
-  try {
-    // ✅ FIXED: use /platform/ (not /super-admin/)
-    await apiClient.patch(`/platform/hospitals/${selectedHospital.id}/logo`, {
-      logoUrl: null,
-    });
-    toast.success('Logo removed');
+    try {
+      await apiClient.patch(`/platform/hospitals/${selectedHospital.id}/logo`, {
+        logoUrl: null,
+      });
+      toast.success('Logo removed');
 
-    setHospitals((prev) =>
-      prev.map((h) =>
-        h.id === selectedHospital.id ? { ...h, logoUrl: null } : h
-      )
-    );
-    setSelectedHospital((prev) => ({ ...prev, logoUrl: null }));
-  } catch (error) {
-    toast.error(error.response?.data?.error || 'Failed to remove logo');
-  }
-};
+      setHospitals((prev) =>
+        prev.map((h) =>
+          h.id === selectedHospital.id ? { ...h, logoUrl: null } : h
+        )
+      );
+      setSelectedHospital((prev) => ({ ...prev, logoUrl: null }));
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to remove logo');
+    }
+  };
 
   // ═══════════════════════════════════════════════════════
   // HELPERS
@@ -854,6 +856,14 @@ const SuperAdminDashboard = () => {
 
   const deletedCount = hospitals.filter((h) => !!h.deletedAt).length;
   const activeCount = hospitals.filter((h) => !h.deletedAt).length;
+
+  const expiredTrialCount = hospitals.filter(
+    (h) =>
+      !h.deletedAt &&
+      h.plan === 'trial' &&
+      h.trialEndsAt &&
+      new Date(h.trialEndsAt).getTime() < Date.now()
+  ).length;
 
   if (loading) return <div className="spinner" />;
 
@@ -1021,6 +1031,22 @@ const SuperAdminDashboard = () => {
                   <div className="stat-value">{stats.totalPatients}</div>
                   <div className="stat-label">Total Patients</div>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {expiredTrialCount > 0 && (
+            <div
+              style={{
+                background: '#fee2e2', border: '1px solid #ef4444',
+                borderRadius: '8px', padding: '12px 16px', marginBottom: '12px',
+                display: 'flex', alignItems: 'center', gap: '10px',
+                fontSize: '13px', color: '#991b1b',
+              }}
+            >
+              <span style={{ fontSize: '20px' }}>⏳</span>
+              <div>
+                <strong>{expiredTrialCount}</strong> hospital{expiredTrialCount === 1 ? '' : 's'} {expiredTrialCount === 1 ? 'has' : 'have'} an expired trial and {expiredTrialCount === 1 ? 'is' : 'are'} currently locked out. Extend their trial or upgrade their plan to restore access.
               </div>
             </div>
           )}
@@ -1211,49 +1237,62 @@ const SuperAdminDashboard = () => {
                           )}
 
                           {!isDeleted && (
-  <button
-    onClick={() => handleOpenEdit(h)}
-    title="Edit hospital details"
-    style={{
-      background: '#3b82f6', color: 'white', border: 'none',
-      padding: '4px 10px', borderRadius: '6px',
-      fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-      whiteSpace: 'nowrap',
-    }}
-  >
-    ✏️ Edit
-  </button>
-)}
+                            <button
+                              onClick={() => handleOpenEdit(h)}
+                              title="Edit hospital details"
+                              style={{
+                                background: '#3b82f6', color: 'white', border: 'none',
+                                padding: '4px 10px', borderRadius: '6px',
+                                fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              ✏️ Edit
+                            </button>
+                          )}
 
-{/* ✅ NEW: Extend Trial quick action */}
-{!isDeleted && h.plan === 'trial' && (
-  <button
-    onClick={async () => {
-      const days = prompt('Extend trial by how many days?', '30');
-      if (!days || isNaN(parseInt(days))) return;
-      const newEnd = new Date();
-      newEnd.setDate(newEnd.getDate() + parseInt(days));
-      try {
-        await apiClient.patch(
-          `/platform/hospitals/${h.id}/trial`,
-          { trialEndsAt: newEnd.toISOString() }
-        );
-        toast.success(`Trial extended by ${days} days`);
-        fetchData();
-      } catch {
-        toast.error('Failed to extend trial');
-      }
-    }}
-    style={{
-      background: '#f59e0b', color: 'white', border: 'none',
-      padding: '4px 10px', borderRadius: '6px',
-      fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-      whiteSpace: 'nowrap',
-    }}
-  >
-    ⏰ Extend Trial
-  </button>
-)}
+                          {/* Extend Trial — extends from existing end date when still in
+                              the future, otherwise from now. Accepts negatives to shorten. */}
+                          {!isDeleted && h.plan === 'trial' && (
+                            <button
+                              onClick={async () => {
+                                const daysRaw = prompt(
+                                  'Extend trial by how many days? (negative to shorten)',
+                                  '30'
+                                );
+                                if (daysRaw === null || daysRaw === '') return;
+                                const days = parseInt(daysRaw, 10);
+                                if (isNaN(days)) return;
+
+                                const base =
+                                  h.trialEndsAt && new Date(h.trialEndsAt) > new Date()
+                                    ? new Date(h.trialEndsAt)
+                                    : new Date();
+                                base.setDate(base.getDate() + days);
+
+                                try {
+                                  await apiClient.patch(
+                                    `/platform/hospitals/${h.id}/trial`,
+                                    { trialEndsAt: base.toISOString() }
+                                  );
+                                  toast.success(
+                                    `Trial ${days >= 0 ? 'extended' : 'shortened'} to ${base.toLocaleDateString()}`
+                                  );
+                                  fetchData();
+                                } catch {
+                                  toast.error('Failed to update trial');
+                                }
+                              }}
+                              style={{
+                                background: '#f59e0b', color: 'white', border: 'none',
+                                padding: '4px 10px', borderRadius: '6px',
+                                fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              ⏰ Extend Trial
+                            </button>
+                          )}
 
                           {!isDeleted && (h.isActive ? (
                             <button
@@ -1623,130 +1662,100 @@ const SuperAdminDashboard = () => {
                     <option value="pro">Pro</option>
                     <option value="enterprise">Enterprise</option>
                   </select>
-                  {/* ✅ NEW: Trial End Date field */}
-<div className="form-group" style={{ marginTop: '16px' }}>
-  <label>Trial End Date</label>
-  <input
-    type="datetime-local"
-    value={
-      editForm.trialEndsAt
-        ? new Date(editForm.trialEndsAt).toISOString().slice(0, 16)
-        : ''
-    }
-    onChange={(e) =>
-      setEditForm({ ...editForm, trialEndsAt: e.target.value })
-    }
-    style={{
-      width: '100%',
-      padding: '10px 14px',
-      border: '1px solid #ddd',
-      borderRadius: '8px',
-      fontSize: '14px',
-    }}
-  />
-  <small style={{ display: 'block', marginTop: '6px', color: '#6b7280' }}>
-    {editForm.trialEndsAt
-      ? `Currently: ${new Date(editForm.trialEndsAt).toLocaleString()}`
-      : 'No trial end date set. Add a date to enable trial enforcement.'}
-  </small>
-</div>
-
-{/* ✅ NEW: Quick extend buttons */}
-{editForm.plan === 'trial' && (
-  <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
-    <button
-      type="button"
-      onClick={() => {
-        const d = new Date();
-        d.setDate(d.getDate() + 7);
-        setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
-      }}
-      style={{
-        background: '#10b981', color: 'white', border: 'none',
-        padding: '6px 14px', borderRadius: '6px',
-        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-      }}
-    >
-      +7 days
-    </button>
-    <button
-      type="button"
-      onClick={() => {
-        const d = new Date();
-        d.setDate(d.getDate() + 14);
-        setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
-      }}
-      style={{
-        background: '#3b82f6', color: 'white', border: 'none',
-        padding: '6px 14px', borderRadius: '6px',
-        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-      }}
-    >
-      +14 days
-    </button>
-    <button
-      type="button"
-      onClick={() => {
-        const d = new Date();
-        d.setDate(d.getDate() + 30);
-        setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
-      }}
-      style={{
-        background: '#8b5cf6', color: 'white', border: 'none',
-        padding: '6px 14px', borderRadius: '6px',
-        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-      }}
-    >
-      +30 days
-    </button>
-    <button
-      type="button"
-      onClick={() => {
-        const d = new Date();
-        d.setDate(d.getDate() + 90);
-        setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
-      }}
-      style={{
-        background: '#f59e0b', color: 'white', border: 'none',
-        padding: '6px 14px', borderRadius: '6px',
-        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-      }}
-    >
-      +90 days
-    </button>
-    <button
-      type="button"
-      onClick={() => setEditForm({ ...editForm, trialEndsAt: '' })}
-      style={{
-        background: '#ef4444', color: 'white', border: 'none',
-        padding: '6px 14px', borderRadius: '6px',
-        fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-      }}
-    >
-      Clear
-    </button>
-  </div>
-)}
                 </div>
+
                 <div className="form-group">
-  <label>Trial End Date</label>
-  <input
-    type="datetime-local"
-    value={
-      editForm.trialEndsAt
-        ? new Date(editForm.trialEndsAt).toISOString().slice(0, 16)
-        : ''
-    }
-    onChange={(e) =>
-      setEditForm({ ...editForm, trialEndsAt: e.target.value })
-    }
-  />
-  <small style={{ color: '#6b7280' }}>
-    {editForm.trialEndsAt
-      ? `Trial ends: ${new Date(editForm.trialEndsAt).toLocaleString()}`
-      : 'No trial end date set.'}
-  </small>
-</div>
+                  <label>Trial End Date</label>
+                  <input
+                    type="datetime-local"
+                    value={
+                      editForm.trialEndsAt
+                        ? new Date(editForm.trialEndsAt).toISOString().slice(0, 16)
+                        : ''
+                    }
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, trialEndsAt: e.target.value })
+                    }
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      border: '1px solid #ddd',
+                      borderRadius: '8px',
+                      fontSize: '14px',
+                    }}
+                  />
+                  <small style={{ display: 'block', marginTop: '6px', color: '#6b7280' }}>
+                    {editForm.trialEndsAt
+                      ? `Trial ends: ${new Date(editForm.trialEndsAt).toLocaleString()}`
+                      : 'No trial end date set. Trial enforcement is off.'}
+                  </small>
+
+                  {editForm.plan === 'trial' && (
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + 7);
+                          setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
+                        }}
+                        style={{
+                          background: '#10b981', color: 'white', border: 'none',
+                          padding: '6px 14px', borderRadius: '6px',
+                          fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                        }}
+                      >+7 days</button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + 14);
+                          setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
+                        }}
+                        style={{
+                          background: '#3b82f6', color: 'white', border: 'none',
+                          padding: '6px 14px', borderRadius: '6px',
+                          fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                        }}
+                      >+14 days</button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + 30);
+                          setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
+                        }}
+                        style={{
+                          background: '#8b5cf6', color: 'white', border: 'none',
+                          padding: '6px 14px', borderRadius: '6px',
+                          fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                        }}
+                      >+30 days</button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + 90);
+                          setEditForm({ ...editForm, trialEndsAt: d.toISOString() });
+                        }}
+                        style={{
+                          background: '#f59e0b', color: 'white', border: 'none',
+                          padding: '6px 14px', borderRadius: '6px',
+                          fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                        }}
+                      >+90 days</button>
+                      <button
+                        type="button"
+                        onClick={() => setEditForm({ ...editForm, trialEndsAt: '' })}
+                        style={{
+                          background: '#ef4444', color: 'white', border: 'none',
+                          padding: '6px 14px', borderRadius: '6px',
+                          fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                        }}
+                      >Clear</button>
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="modal-footer">
                 <button
@@ -1773,7 +1782,7 @@ const SuperAdminDashboard = () => {
       )}
 
       {/* ═══════════════════════════════════════════════════
-          LOGO UPLOAD MODAL (NEW)
+          LOGO UPLOAD MODAL
           ═══════════════════════════════════════════════════ */}
       <Modal
         isOpen={showLogoModal}
@@ -1842,7 +1851,7 @@ const SuperAdminDashboard = () => {
       </Modal>
 
       {/* ═══════════════════════════════════════════════════
-          ONBOARDING MODAL (unchanged)
+          ONBOARDING MODAL
           ═══════════════════════════════════════════════════ */}
       {onboardingLinkFor && (
         <div
@@ -2185,7 +2194,7 @@ const SuperAdminDashboard = () => {
       )}
 
       {/* ═══════════════════════════════════════════════════
-          PLATFORM USERS TAB (unchanged)
+          PLATFORM USERS TAB
           ═══════════════════════════════════════════════════ */}
       {activeTab === 'users' && (
         <>
@@ -2302,7 +2311,7 @@ const SuperAdminDashboard = () => {
       )}
 
       {/* ═══════════════════════════════════════════════════
-          QUICK-ADD MODAL (unchanged)
+          QUICK-ADD MODAL
           ═══════════════════════════════════════════════════ */}
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
@@ -2434,7 +2443,7 @@ const SuperAdminDashboard = () => {
       )}
 
       {/* ═══════════════════════════════════════════════════
-          ADD PLATFORM USER MODAL (unchanged)
+          ADD PLATFORM USER MODAL
           ═══════════════════════════════════════════════════ */}
       {showUserModal && (
         <div className="modal-overlay" onClick={() => setShowUserModal(false)}>

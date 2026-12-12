@@ -1076,31 +1076,64 @@ router.patch(
   }
 );
 
+// ============================================================
 // PATCH /api/platform/hospitals/:id/trial
+//
+// Set, extend, or clear a hospital's trial end date.
+//
+// Request body:
+//   { trialEndsAt: "2026-12-31T23:59:59.000Z" }  → set/extend
+//   { trialEndsAt: null }                        → clear (no trial enforcement)
+//   {}                                           → 400 (field required)
+// ============================================================
 router.patch(
   '/hospitals/:id/trial',
   authenticatePlatform,
   requirePlatformAdmin,
   async (req, res) => {
     try {
+      const { id } = req.params;
       const { trialEndsAt } = req.body;
-      if (!trialEndsAt) {
-        return res.status(400).json({ error: 'trialEndsAt is required' });
+
+      console.log(`📅 [TRIAL] PATCH received for hospital ${id} → ${trialEndsAt}`);
+
+      // undefined = field omitted = bad request.
+      // null / '' = explicit clear = valid.
+      if (trialEndsAt === undefined) {
+        return res.status(400).json({
+          error: 'trialEndsAt is required (send null to clear the trial date)',
+        });
       }
-      const parsed = new Date(trialEndsAt);
-      if (isNaN(parsed.getTime())) {
-        return res.status(400).json({ error: 'Invalid date format' });
+
+      let parsed = null;
+      if (trialEndsAt !== null && trialEndsAt !== '') {
+        parsed = new Date(trialEndsAt);
+        if (isNaN(parsed.getTime())) {
+          return res.status(400).json({ error: 'Invalid date format' });
+        }
       }
+
       const hospital = await prisma.hospital.update({
-        where: { id: req.params.id },
+        where: { id },
         data: { trialEndsAt: parsed },
+        select: { id: true, name: true, trialEndsAt: true },
       });
-      res.json({ success: true, trialEndsAt: hospital.trialEndsAt });
+
+      console.log(
+        `📅 [TRIAL] ✅ Updated ${hospital.name} → ${hospital.trialEndsAt ?? '(cleared)'}`
+      );
+
+      return res.json({
+        success: true,
+        hospitalId: hospital.id,
+        trialEndsAt: hospital.trialEndsAt,
+      });
     } catch (err) {
+      console.error('❌ [TRIAL] Error:', err);
       if (err.code === 'P2025') {
         return res.status(404).json({ error: 'Hospital not found' });
       }
-      res.status(500).json({ error: err.message });
+      return res.status(500).json({ error: err.message });
     }
   }
 );
