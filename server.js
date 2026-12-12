@@ -10133,8 +10133,14 @@ app.post('/api/wallet/process-service', authenticate, async (req, res) => {
     const patient = await req.db.patient.findUnique({ where: { id: patientId } });
     if (!patient) return res.status(404).json({ error: 'Patient not found' });
 
+    // ═══════════════════════════════════════════════════════
+    // STEP 1: Process the payment (unchanged logic)
+    // ═══════════════════════════════════════════════════════
+    let transaction;
+    let paymentMethodUsed;
+
     if (paymentMethod === 'cash' || paymentMethod === 'Cash') {
-      const transaction = await req.db.walletTransaction.create({
+      transaction = await req.db.walletTransaction.create({
         data: {
           walletId: null,
           transactionType: 'Payment',
@@ -10148,70 +10154,168 @@ app.post('/api/wallet/process-service', authenticate, async (req, res) => {
           serviceId: serviceId || null,
           serviceType: serviceType || null,
           paidToStaffId: req.user.id,
-          notes: `Cash payment for ${category || 'service'}`
+          notes: `Cash payment for ${category || 'service'}`,
+          tenantId: req.tenantId,   // ← REQUIRED field you were missing
         }
       });
-      await req.db.patient_notifications.create({
-        data: {
-          patientId,
-          title: '💰 Payment Recorded',
-          message: `Cash payment of ₦${amount.toLocaleString()} recorded for ${description}`,
-          type: 'billing'
+      paymentMethodUsed = 'Cash';
+    } else {
+      const result = await deductFromWallet(
+        patientId, amount, description, category, serviceId, serviceType,
+        req.user.id, req.tenantId
+      );
+      if (!result.success) {
+        if (result.code === 'INSUFFICIENT_BALANCE') {
+          await req.db.patient_notifications.create({
+            data: {
+              patientId,
+              title: '⚠️ Insufficient Wallet Balance',
+              message: `Your wallet balance (₦${result.balance.toLocaleString()}) is insufficient for ${description} (₦${amount.toLocaleString()}). Please deposit ₦${result.shortfall.toLocaleString()} or pay cash.`,
+              type: 'wallet'
+            }
+          });
+          return res.status(400).json({
+            success: false, error: result.error, code: result.code,
+            balance: result.balance, shortfall: result.shortfall,
+            options: ['deposit', 'cash', 'cancel']
+          });
         }
-      });
-      return res.json({ success: true, paymentMethod: 'Cash', transaction });
-    }
-
-    const result = await deductFromWallet(
-      patientId, amount, description, category, serviceId, serviceType,
-      req.user.id, req.tenantId
-    );
-    if (!result.success) {
-      if (result.code === 'INSUFFICIENT_BALANCE') {
-        await req.db.patient_notifications.create({
-          data: {
-            patientId,
-            title: '⚠️ Insufficient Wallet Balance',
-            message: `Your wallet balance (₦${result.balance.toLocaleString()}) is insufficient for ${description} (₦${amount.toLocaleString()}). Please deposit ₦${result.shortfall.toLocaleString()} or pay cash.`,
-            type: 'wallet'
-          }
-        });
-        return res.status(400).json({
-          success: false, error: result.error, code: result.code,
-          balance: result.balance, shortfall: result.shortfall,
-          options: ['deposit', 'cash', 'cancel']
-        });
+        return res.status(400).json({ success: false, error: result.error, code: result.code });
       }
-      return res.status(400).json({ success: false, error: result.error, code: result.code });
+      transaction = result.transaction;
+      paymentMethodUsed = 'Wallet';
     }
 
+    // ═══════════════════════════════════════════════════════
+    // STEP 2: THE FIX — write to the patient's BillingRecord
+    // ═══════════════════════════════════════════════════════
+    // Find the patient's active bill for today.
+    // Priority 1: a PatientJourney created today that has a BillingRecord
+    // Priority 2: the most recent Pending BillingRecord from today
+    // Priority 3: create a fresh walk-in BillingRecord
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    let activeJourney = await req.db.patientJourney.findFirst({
+      where: {
+        patientId,
+        createdAt: { gte: todayStart },
+        status: { in: ['REGISTERED', 'SENT_TO_DESTINATION', 'COMPLETED'] },
+        billingRecordId: { not: null },
+      },
+      orderBy: { createdAt: 'desc' },
+      include: { BillingRecord: true },
+    });
+
+    let bill = activeJourney?.BillingRecord;
+
+    // Fallback: any Pending bill from today (even without a journey)
+    if (!bill) {
+      bill = await req.db.billingRecord.findFirst({
+        where: {
+          patientId,
+          createdAt: { gte: todayStart },
+          status: { in: ['Pending', 'Partial'] },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+    }
+
+    // Last resort: create a brand-new walk-in bill
+    if (!bill) {
+      const timestamp = Date.now().toString().slice(-6);
+      const random = Math.floor(Math.random() * 10000).toString().padStart(4, '0');
+      bill = await req.db.billingRecord.create({
+        data: {
+          tenantId: req.tenantId,
+          patientId,
+          invoiceNumber: `INV-${new Date().getFullYear()}-${timestamp}-${random}`,
+          description: `Walk-in charges — ${new Date().toLocaleDateString()}`,
+          items: [],
+          totalAmount: 0,
+          paidAmount: 0,
+          balance: 0,
+          status: 'Pending',
+          updatedAt: new Date(),
+        },
+      });
+    }
+
+    // Append the line item and update totals
+    const existingItems = Array.isArray(bill.items) ? bill.items : [];
+    const newLineItem = {
+      name: description,
+      category: category || 'Service',
+      amount: Number(amount),
+      status: 'Paid',                     // paid immediately since this endpoint IS the payment
+      serviceType: serviceType || null,
+      serviceId: serviceId || null,
+      paidAt: new Date().toISOString(),
+      paidMethod: paymentMethodUsed,
+      paidToStaffId: req.user.id,
+      reference: transaction.reference,
+    };
+
+    const newTotalAmount = Number(bill.totalAmount) + Number(amount);
+    const newPaidAmount = Number(bill.paidAmount) + Number(amount);
+    const newBalance = newTotalAmount - newPaidAmount;
+
+    const updatedBill = await req.db.billingRecord.update({
+      where: { id: bill.id },
+      data: {
+        items: [...existingItems, newLineItem],
+        totalAmount: newTotalAmount,
+        paidAmount: newPaidAmount,
+        balance: newBalance,
+        status: newBalance <= 0 ? 'Paid' : 'Partial',
+        paymentMethod: paymentMethodUsed,
+        paymentDate: newBalance <= 0 ? new Date() : bill.paymentDate,
+        updatedAt: new Date(),
+      },
+    });
+
+    // Link the wallet transaction to the bill (the FK is already in the schema)
+    await req.db.walletTransaction.update({
+      where: { id: transaction.id },
+      data: { billingRecordId: updatedBill.id },
+    });
+
+    // ═══════════════════════════════════════════════════════
+    // STEP 3: Notify the patient (unchanged)
+    // ═══════════════════════════════════════════════════════
     await req.db.patient_notifications.create({
       data: {
         patientId,
         title: '✅ Payment Successful',
-        message: `₦${amount.toLocaleString()} deducted from your wallet for ${description}. New balance: ₦${result.balanceAfter.toLocaleString()}`,
-        type: 'wallet'
+        message: paymentMethodUsed === 'Cash'
+          ? `Cash payment of ₦${amount.toLocaleString()} recorded for ${description}`
+          : `₦${amount.toLocaleString()} deducted from your wallet for ${description}. New balance: ₦${transaction.balanceAfter.toLocaleString()}`,
+        type: paymentMethodUsed === 'Cash' ? 'billing' : 'wallet',
       }
     });
 
-    const wallet = await req.db.patientWallet.findUnique({ where: { patientId } });
-    if (wallet && wallet.balance < 1000) {
-      await req.db.patient_notifications.create({
-        data: {
-          patientId,
-          title: '⚠️ Low Wallet Balance',
-          message: `Your wallet balance is low (₦${wallet.balance.toLocaleString()}). Please deposit more funds.`,
-          type: 'wallet'
-        }
-      });
+    // Low-balance warning only for wallet payments
+    if (paymentMethodUsed === 'Wallet') {
+      const wallet = await req.db.patientWallet.findUnique({ where: { patientId } });
+      if (wallet && wallet.balance < 1000) {
+        await req.db.patient_notifications.create({
+          data: {
+            patientId,
+            title: '⚠️ Low Wallet Balance',
+            message: `Your wallet balance is low (₦${wallet.balance.toLocaleString()}). Please deposit more funds.`,
+            type: 'wallet'
+          }
+        });
+      }
     }
 
     res.json({
       success: true,
-      paymentMethod: 'Wallet',
-      balanceAfter: result.balanceAfter,
-      transaction: result.transaction,
-      message: `✅ ₦${amount.toLocaleString()} deducted from wallet. New balance: ₦${result.balanceAfter.toLocaleString()}`
+      paymentMethod: paymentMethodUsed,
+      balanceAfter: transaction.balanceAfter,
+      transaction,
+      billingRecord: updatedBill,
+      message: `✅ ₦${amount.toLocaleString()} processed successfully`,
     });
   } catch (error) {
     console.error('Process service error:', error);
