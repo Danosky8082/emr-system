@@ -8185,6 +8185,302 @@ app.get('/api/ledger', authenticate, authorize('Admin', 'ITAdmin', 'Accountant',
         : null,
     })));
 
+    // ============================================================
+// PATIENT TRANSACTION HISTORY
+//
+// Unified view of everything that has happened to a patient:
+// consultations, prescriptions, drug dispenses, lab tests,
+// imaging, admissions, wallet movements, and bill payments.
+//
+// Returns one chronological array. This is the "audit trail"
+// the accounts/records/billing team can use to trace any
+// patient's financial and clinical history in one place.
+// ============================================================
+app.get(
+  '/api/patients/:id/transaction-history',
+  authenticate,
+  authorize('Admin', 'ITAdmin', 'Accountant', 'BillingOfficer', 'Records'),
+  async (req, res) => {
+    try {
+      const { id: patientId } = req.params;
+      const { from, to } = req.query;
+
+      const fromDate = from ? new Date(from) : new Date(0);
+      const toDate = to ? new Date(to + 'T23:59:59') : new Date();
+
+      // Confirm patient exists and is in this tenant
+      const patient = await req.db.patient.findUnique({
+        where: { id: patientId },
+        select: { id: true, hospitalId: true, firstName: true, lastName: true, patientCategory: true },
+      });
+      if (!patient) {
+        return res.status(404).json({ error: 'Patient not found' });
+      }
+
+      const dateFilter = { gte: fromDate, lte: toDate };
+
+      // ── Fetch all sources in parallel ──
+      const [
+        billingRecords,
+        labOrders,
+        imagingOrders,
+        prescriptions,
+        medTransactions,
+        admissions,
+        walletTransactions,
+      ] = await Promise.all([
+        req.db.billingRecord.findMany({
+          where: { patientId },
+          orderBy: { createdAt: 'desc' },
+        }),
+        req.db.labOrder.findMany({
+          where: { patientId, createdAt: dateFilter },
+          include: {
+            Staff_LabOrder_orderingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+            Staff_LabOrder_labStaffIdToStaff: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        req.db.imagingOrder.findMany({
+          where: { patientId, createdAt: dateFilter },
+          include: {
+            Staff_ImagingOrder_orderingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+            Staff_ImagingOrder_radiologistIdToStaff: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        req.db.prescription.findMany({
+          where: { patientId, createdAt: dateFilter },
+          include: {
+            Staff_Prescription_prescribingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+            Staff_Prescription_dispensingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        req.db.medicationTransaction.findMany({
+          where: { patientId, createdAt: dateFilter },
+          include: {
+            Medication: { select: { id: true, name: true, category: true } },
+            Staff: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        req.db.admission.findMany({
+          where: { patientId, admissionDate: dateFilter },
+          include: {
+            Ward: { select: { name: true } },
+            Staff: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: { admissionDate: 'desc' },
+        }),
+        req.db.patientWallet.findUnique({
+          where: { patientId },
+          include: {
+            WalletTransaction: {
+              where: { createdAt: dateFilter },
+              orderBy: { createdAt: 'desc' },
+            },
+          },
+        }),
+      ]);
+
+      // ── Normalize everything into one shape ──
+      const events = [];
+
+      // 1. Billing records — one event per line item
+      for (const bill of billingRecords) {
+        const items = Array.isArray(bill.items) ? bill.items : [];
+        for (const item of items) {
+          events.push({
+            id: `bill-${bill.id}-${item.name}`,
+            timestamp: bill.createdAt,
+            type: 'BILLING',
+            category: item.category || 'Service',
+            description: item.name,
+            amount: Number(item.amount) || 0,
+            amountPaid: Number(item.paidAmount) || 0,
+            paymentStatus: item.status || bill.status,
+            serviceType: item.serviceType || null,
+            reference: bill.invoiceNumber,
+            performedBy: null,
+            status: bill.status,
+          });
+        }
+      }
+
+      // 2. Lab orders
+      for (const lab of labOrders) {
+        events.push({
+          id: `lab-${lab.id}`,
+          timestamp: lab.createdAt,
+          type: 'LAB',
+          category: lab.testType || 'Laboratory',
+          description: lab.testName,
+          amount: null, // not always captured on the lab order itself
+          amountPaid: null,
+          paymentStatus: null,
+          serviceType: 'lab',
+          reference: null,
+          performedBy: lab.Staff_LabOrder_orderingStaffIdToStaff
+            ? `Dr. ${lab.Staff_LabOrder_orderingStaffIdToStaff.firstName} ${lab.Staff_LabOrder_orderingStaffIdToStaff.lastName}`
+            : null,
+          status: lab.status,
+          priority: lab.priority,
+        });
+      }
+
+      // 3. Imaging orders
+      for (const img of imagingOrders) {
+        events.push({
+          id: `imaging-${img.id}`,
+          timestamp: img.createdAt,
+          type: 'IMAGING',
+          category: img.imagingType || 'Radiology',
+          description: `${img.imagingType} — ${img.bodyPart}`,
+          amount: null,
+          amountPaid: null,
+          paymentStatus: null,
+          serviceType: 'imaging',
+          reference: img.orderNumber,
+          performedBy: img.Staff_ImagingOrder_orderingStaffIdToStaff
+            ? `Dr. ${img.Staff_ImagingOrder_orderingStaffIdToStaff.firstName} ${img.Staff_ImagingOrder_orderingStaffIdToStaff.lastName}`
+            : null,
+          status: img.status,
+          priority: img.priority,
+        });
+      }
+
+      // 4. Prescriptions (written)
+      for (const rx of prescriptions) {
+        events.push({
+          id: `rx-${rx.id}`,
+          timestamp: rx.createdAt,
+          type: 'PRESCRIPTION',
+          category: 'Prescription',
+          description: `${rx.medication} — ${rx.dosage}, ${rx.frequency}, ${rx.duration}`,
+          amount: null,
+          amountPaid: null,
+          paymentStatus: null,
+          serviceType: 'prescription',
+          reference: null,
+          performedBy: rx.Staff_Prescription_prescribingStaffIdToStaff
+            ? `Dr. ${rx.Staff_Prescription_prescribingStaffIdToStaff.firstName} ${rx.Staff_Prescription_prescribingStaffIdToStaff.lastName}`
+            : null,
+          status: rx.status,
+        });
+      }
+
+      // 5. Medication dispenses — THE drug revenue source
+      for (const med of medTransactions) {
+        events.push({
+          id: `med-${med.id}`,
+          timestamp: med.createdAt,
+          type: 'DRUG',
+          category: med.Medication?.category || 'Pharmacy',
+          description: `${med.transactionType} — ${med.quantity} × ${med.Medication?.name || 'Unknown'}`,
+          amount: Number(med.totalPrice) || 0,
+          amountPaid: Number(med.totalPrice) || 0, // dispense is paid at counter
+          paymentStatus: 'Paid',
+          serviceType: 'pharmacy',
+          reference: med.reference,
+          performedBy: med.Staff
+            ? `${med.Staff.firstName} ${med.Staff.lastName}`
+            : null,
+          status: med.transactionType,
+        });
+      }
+
+      // 6. Admissions
+      for (const adm of admissions) {
+        events.push({
+          id: `adm-${adm.id}`,
+          timestamp: adm.admissionDate,
+          type: 'ADMISSION',
+          category: 'Ward',
+          description: `Admitted to ${adm.Ward?.name || 'ward'} (${adm.admissionNumber})`,
+          amount: null,
+          amountPaid: null,
+          paymentStatus: null,
+          serviceType: 'ward',
+          reference: adm.admissionNumber,
+          performedBy: adm.Staff
+            ? `Dr. ${adm.Staff.firstName} ${adm.Staff.lastName}`
+            : null,
+          status: adm.status,
+          dischargeDate: adm.dischargeDate,
+        });
+      }
+
+      // 7. Wallet transactions — deposits, payments, refunds
+      if (walletTransactions?.WalletTransaction) {
+        for (const tx of walletTransactions.WalletTransaction) {
+          events.push({
+            id: `wallet-${tx.id}`,
+            timestamp: tx.createdAt,
+            type: 'WALLET',
+            category: tx.category || 'Wallet',
+            description: tx.description,
+            amount: Number(tx.amount) || 0,
+            amountPaid: null,
+            paymentStatus: tx.status,
+            serviceType: tx.serviceType || null,
+            reference: tx.reference,
+            performedBy: null,
+            status: tx.transactionType,
+            direction:
+              tx.transactionType === 'Deposit' || tx.transactionType === 'Refund'
+                ? 'IN'
+                : 'OUT',
+          });
+        }
+      }
+
+      // Sort chronologically (newest first)
+      events.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+      // ── Summary ──
+      const summary = {
+        patient: {
+          id: patient.id,
+          hospitalId: patient.hospitalId,
+          name: `${patient.firstName} ${patient.lastName}`,
+          category: patient.patientCategory,
+        },
+        totals: {
+          billed: events
+            .filter((e) => e.type === 'BILLING')
+            .reduce((s, e) => s + (e.amount || 0), 0),
+          billedPaid: events
+            .filter((e) => e.type === 'BILLING')
+            .reduce((s, e) => s + (e.amountPaid || 0), 0),
+          drugRevenue: events
+            .filter((e) => e.type === 'DRUG')
+            .reduce((s, e) => s + (e.amount || 0), 0),
+          walletDeposits: events
+            .filter((e) => e.type === 'WALLET' && e.direction === 'IN')
+            .reduce((s, e) => s + (e.amount || 0), 0),
+          walletPayments: events
+            .filter((e) => e.type === 'WALLET' && e.direction === 'OUT')
+            .reduce((s, e) => s + (e.amount || 0), 0),
+        },
+        counts: {
+          labOrders: labOrders.length,
+          imagingOrders: imagingOrders.length,
+          prescriptions: prescriptions.length,
+          drugDispenses: medTransactions.filter((m) => m.transactionType === 'Dispensed').length,
+          admissions: admissions.length,
+          walletTransactions: walletTransactions?.WalletTransaction?.length || 0,
+        },
+      };
+
+      res.json({ patient, summary, events });
+    } catch (error) {
+      console.error('Patient transaction history error:', error);
+      res.status(500).json({ error: error.message });
+    }
+  }
+);
+
     // ── 3. Billing payments ──────────────────────────────────
     const bills = await req.db.billingRecord.findMany({
       where: {

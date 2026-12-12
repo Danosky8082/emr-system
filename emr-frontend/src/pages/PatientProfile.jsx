@@ -1,7 +1,7 @@
 // src/pages/PatientProfile.jsx — COMPLETE ROLE-SCOPED VERSION + WALLET + AI SUGGESTIONS
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 import './PatientProfile.css';
@@ -1430,7 +1430,7 @@ const handleClosePrescriptionModal = () => {
               Viewing as: {user?.role}
             </span>
           </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             {canScheduleAppointment && !isDischarged && (
               <button
                 className="btn btn-primary btn-sm"
@@ -1439,6 +1439,26 @@ const handleClosePrescriptionModal = () => {
               >
                 📅 Schedule Appointment
               </button>
+            )}
+            {/* ✅ NEW: Unified transaction history — billing, labs, drugs, imaging, wallet */}
+            {(isAdmin || isRecords || isBilling) && (
+              <Link
+                to={`/patient-transactions/${patient.id}`}
+                className="btn btn-primary btn-sm"
+                style={{
+                  background: '#0f3460',
+                  color: 'white',
+                  border: 'none',
+                  padding: '8px 16px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontWeight: '600',
+                  textDecoration: 'none',
+                  display: 'inline-block',
+                }}
+              >
+                📋 View Transaction History
+              </Link>
             )}
             {canManageWallet && (
               <button
