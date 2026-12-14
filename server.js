@@ -15322,6 +15322,251 @@ app.get('/api/oncology/protocols', authenticate, (req, res) => {
   ]);
 });
 
+// GET /api/lab-orders — list (for LabOrders.jsx table)
+app.get('/api/lab-orders', authenticate, async (req, res) => {
+  try {
+    const { patientId, status } = req.query;
+    const where = {};
+    if (patientId) where.patientId = patientId;
+    if (status) where.status = status;
+    const labOrders = await req.db.labOrder.findMany({
+      where,
+      include: {
+        Patient: { select: { id: true, firstName: true, lastName: true, hospitalId: true } },
+        Staff_LabOrder_orderingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+        Staff_LabOrder_labStaffIdToStaff: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(labOrders);
+  } catch (error) {
+    console.error('Get lab orders error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/lab-orders — create (for LabOrders.jsx and PatientProfile.jsx)
+app.post('/api/lab-orders', authenticate, authorize(
+  'Doctor', 'Obstetrician', 'Paediatrician', 'Nurse', 'Midwife', 'Admin'
+), async (req, res) => {
+  try {
+    const { patientId, testName, testType, priority, notes } = req.body;
+    if (!patientId || !testName) {
+      return res.status(400).json({ error: 'patientId and testName are required' });
+    }
+    const patient = await req.db.patient.findUnique({ where: { id: patientId } });
+    if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+    const labOrder = await req.db.labOrder.create({
+      data: {
+        patientId,
+        testName,
+        testType: testType || 'Haematology',
+        priority: priority || 'Routine',
+        notes: notes || null,
+        orderingStaffId: req.user.id,
+      },
+      include: {
+        Patient: { select: { id: true, firstName: true, lastName: true, hospitalId: true } },
+        Staff_LabOrder_orderingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+      },
+    });
+
+    // Notify lab staff
+    await createNotification(req.db, {
+      tenantId: req.tenantId,
+      role: 'LabTechnician',
+      title: '🔬 New Lab Order',
+      message: `${testName} ordered for ${patient.firstName} ${patient.lastName} (${patient.hospitalId})`,
+      type: 'LAB',
+      priority: priority === 'Emergency' ? 'URGENT' : 'NORMAL',
+      link: '/lab-orders',
+    });
+
+    res.status(201).json(labOrder);
+  } catch (error) {
+    console.error('Create lab order error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/prescriptions
+app.get('/api/prescriptions', authenticate, async (req, res) => {
+  try {
+    const { patientId, status } = req.query;
+    const where = {};
+    if (patientId) where.patientId = patientId;
+    if (status) where.status = status;
+    const prescriptions = await req.db.prescription.findMany({
+      where,
+      include: {
+        Patient: { select: { id: true, firstName: true, lastName: true, hospitalId: true } },
+        Staff_Prescription_prescribingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+        Staff_Prescription_dispensingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(prescriptions.map(p => ({
+      ...p,
+      prescribedBy: p.Staff_Prescription_prescribingStaffIdToStaff,
+      dispensedBy: p.Staff_Prescription_dispensingStaffIdToStaff,
+    })));
+  } catch (error) {
+    console.error('Get prescriptions error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/prescriptions
+app.post('/api/prescriptions', authenticate, authorize(
+  'Doctor', 'Obstetrician', 'Paediatrician', 'Surgeon', 'Psychiatrist', 'Admin'
+), async (req, res) => {
+  try {
+    const { patientId, medication, dosage, frequency, duration, instructions } = req.body;
+    if (!patientId || !medication || !dosage || !frequency) {
+      return res.status(400).json({ error: 'patientId, medication, dosage, and frequency are required' });
+    }
+    const patient = await req.db.patient.findUnique({ where: { id: patientId } });
+    if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+    // Dedupe — same medication within 60s for same patient
+    const existing = await req.db.prescription.findFirst({
+      where: {
+        patientId,
+        medication,
+        dosage,
+        createdAt: { gte: new Date(Date.now() - 60 * 1000) },
+      },
+    });
+    if (existing) {
+      return res.status(409).json({
+        error: 'A prescription for this medication/dosage was just created. Check the list.',
+        existing,
+      });
+    }
+
+    const prescription = await req.db.prescription.create({
+      data: {
+        patientId,
+        medication,
+        dosage,
+        frequency,
+        duration: duration || null,
+        instructions: instructions || null,
+        prescribingStaffId: req.user.id,
+        status: 'Prescribed',
+      },
+      include: {
+        Patient: { select: { id: true, firstName: true, lastName: true, hospitalId: true } },
+        Staff_Prescription_prescribingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+      },
+    });
+
+    await createNotification(req.db, {
+      tenantId: req.tenantId,
+      role: 'Pharmacist',
+      title: '💊 New Prescription',
+      message: `${medication} for ${patient.firstName} ${patient.lastName} (${patient.hospitalId})`,
+      type: 'PHARMACY',
+      priority: 'NORMAL',
+      link: '/pharmacy-patients',
+    });
+
+    res.status(201).json(prescription);
+  } catch (error) {
+    console.error('Create prescription error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});// GET /api/prescriptions
+app.get('/api/prescriptions', authenticate, async (req, res) => {
+  try {
+    const { patientId, status } = req.query;
+    const where = {};
+    if (patientId) where.patientId = patientId;
+    if (status) where.status = status;
+    const prescriptions = await req.db.prescription.findMany({
+      where,
+      include: {
+        Patient: { select: { id: true, firstName: true, lastName: true, hospitalId: true } },
+        Staff_Prescription_prescribingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+        Staff_Prescription_dispensingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(prescriptions.map(p => ({
+      ...p,
+      prescribedBy: p.Staff_Prescription_prescribingStaffIdToStaff,
+      dispensedBy: p.Staff_Prescription_dispensingStaffIdToStaff,
+    })));
+  } catch (error) {
+    console.error('Get prescriptions error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/prescriptions
+app.post('/api/prescriptions', authenticate, authorize(
+  'Doctor', 'Obstetrician', 'Paediatrician', 'Surgeon', 'Psychiatrist', 'Admin'
+), async (req, res) => {
+  try {
+    const { patientId, medication, dosage, frequency, duration, instructions } = req.body;
+    if (!patientId || !medication || !dosage || !frequency) {
+      return res.status(400).json({ error: 'patientId, medication, dosage, and frequency are required' });
+    }
+    const patient = await req.db.patient.findUnique({ where: { id: patientId } });
+    if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+    // Dedupe — same medication within 60s for same patient
+    const existing = await req.db.prescription.findFirst({
+      where: {
+        patientId,
+        medication,
+        dosage,
+        createdAt: { gte: new Date(Date.now() - 60 * 1000) },
+      },
+    });
+    if (existing) {
+      return res.status(409).json({
+        error: 'A prescription for this medication/dosage was just created. Check the list.',
+        existing,
+      });
+    }
+
+    const prescription = await req.db.prescription.create({
+      data: {
+        patientId,
+        medication,
+        dosage,
+        frequency,
+        duration: duration || null,
+        instructions: instructions || null,
+        prescribingStaffId: req.user.id,
+        status: 'Prescribed',
+      },
+      include: {
+        Patient: { select: { id: true, firstName: true, lastName: true, hospitalId: true } },
+        Staff_Prescription_prescribingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+      },
+    });
+
+    await createNotification(req.db, {
+      tenantId: req.tenantId,
+      role: 'Pharmacist',
+      title: '💊 New Prescription',
+      message: `${medication} for ${patient.firstName} ${patient.lastName} (${patient.hospitalId})`,
+      type: 'PHARMACY',
+      priority: 'NORMAL',
+      link: '/pharmacy-patients',
+    });
+
+    res.status(201).json(prescription);
+  } catch (error) {
+    console.error('Create prescription error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+
 
 
 // HELPER: Call this function inside other routes to trigger an alert!
