@@ -15566,6 +15566,54 @@ app.post('/api/prescriptions', authenticate, authorize(
   }
 });
 
+// ============================================================
+// PATIENT VITALS
+// ============================================================
+app.get('/api/patients/:id/vitals', authenticate, async (req, res) => {
+  try {
+    const vitals = await req.db.vitalSign.findMany({
+      where: { patientId: req.params.id },
+      include: { Staff: { select: { firstName: true, lastName: true } } },
+      orderBy: { recordedAt: 'desc' },
+    });
+    res.json(vitals);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ============================================================
+// PATIENT CLINICAL NOTES
+// ============================================================
+app.get('/api/patients/:id/notes', authenticate, async (req, res) => {
+  try {
+    const notes = await req.db.clinicalNote.findMany({
+      where: { patientId: req.params.id },
+      include: { Staff: { select: { firstName: true, lastName: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(notes);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ============================================================
+// PATIENT IMAGING ORDERS
+// ============================================================
+app.get('/api/patients/:id/imaging-orders', authenticate, async (req, res) => {
+  try {
+    const orders = await req.db.imagingOrder.findMany({
+      where: { patientId: req.params.id },
+      include: {
+        Staff_ImagingOrder_orderingStaffIdToStaff: { select: { firstName: true, lastName: true } },
+        Staff_ImagingOrder_radiologistIdToStaff: { select: { firstName: true, lastName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(orders.map(o => ({
+      ...o,
+      orderingStaff: o.Staff_ImagingOrder_orderingStaffIdToStaff,
+      radiologist: o.Staff_ImagingOrder_radiologistIdToStaff,
+    })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 
 
 
