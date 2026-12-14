@@ -1443,22 +1443,19 @@ const handleClosePrescriptionModal = () => {
             {/* ✅ NEW: Unified transaction history — billing, labs, drugs, imaging, wallet */}
             {(isAdmin || isRecords || isBilling) && (
               <Link
-                to={`/patient-transactions/${patient.id}`}
-                className="btn btn-primary btn-sm"
-                style={{
-                  background: '#0f3460',
-                  color: 'white',
-                  border: 'none',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  fontWeight: '600',
-                  textDecoration: 'none',
-                  display: 'inline-block',
-                }}
-              >
-                📋 View Transaction History
-              </Link>
+  to={`/patient-statement/${patient.id}`}
+  className="btn btn-primary btn-sm"
+  style={{
+    background: '#0f3460',
+    color: 'white',
+    padding: '8px 16px',
+    borderRadius: '6px',
+    textDecoration: 'none',
+    fontWeight: '600',
+  }}
+>
+  📄 Statement of Account
+</Link>
             )}
             {canManageWallet && (
               <button

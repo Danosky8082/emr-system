@@ -70,6 +70,7 @@ import HIVDashboard from './pages/HIVDashboard';
 import PartographPage from './pages/PartographPage';
 import OncologyDashboard from './pages/OncologyDashboard'
 import PatientTransactionHistory from './pages/PatientTransactionHistory';
+import PatientStatement from './pages/PatientStatement';
 
 // ============ PATIENT PORTAL IMPORTS ============
 import PatientLogin from './pages/PatientLogin';
@@ -115,6 +116,7 @@ const AppContent = () => {
         <Route path="/patient-wallet" element={<PatientWallet />} />
         <Route path="/patient-change-credentials" element={<PatientChangeCredentials />} />
         <Route path="patient-transactions/:id" element={<PatientTransactionHistory />} />
+        <Route path="patient-statement/:id" element={<PatientStatement />} />
 
         {/* ============================================================
             PUBLIC ROUTES
