@@ -1,4 +1,4 @@
-// src/pages/PatientDashboard.jsx - COMPLETE WITH WALLET, NOTIFICATIONS, IMMUNIZATIONS & GROWTH
+// src/pages/PatientDashboard.jsx - COMPLETE WITH WALLET, NOTIFICATIONS, IMMUNIZATIONS, GROWTH & STATEMENT
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -16,6 +16,11 @@ const PatientDashboard = () => {
   const [walletBalance, setWalletBalance] = useState(0);
   const [walletTransactions, setWalletTransactions] = useState([]);
   const [walletLoading, setWalletLoading] = useState(false);
+
+  // Statement of Account (patient's own charges, payments, running balance)
+  const [statement, setStatement] = useState(null);
+  const [statementLoading, setStatementLoading] = useState(false);
+  const [statementError, setStatementError] = useState(null);
 
   // Immunization reminders
   const [immunizationReminders, setImmunizationReminders] = useState({ upcoming: [], overdue: [] });
@@ -47,6 +52,7 @@ const PatientDashboard = () => {
     fetchWalletData();
     fetchPatientAlerts();
     fetchReminders();
+    fetchStatement();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, navigate]);
 
@@ -91,6 +97,21 @@ const PatientDashboard = () => {
     }
   };
 
+  const fetchStatement = async () => {
+    setStatementLoading(true);
+    setStatementError(null);
+    try {
+      const res = await api.get('/v2/patient/statement');
+      setStatement(res.data);
+    } catch (error) {
+      const msg = error.response?.data?.error || 'Failed to load statement';
+      setStatementError(msg);
+      console.error('Failed to fetch statement:', error);
+    } finally {
+      setStatementLoading(false);
+    }
+  };
+
   const fetchPatientAlerts = async () => {
     try {
       const res = await api.get('/patient/notifications?unreadOnly=true');
@@ -108,7 +129,6 @@ const PatientDashboard = () => {
         overdue: res.data?.overdue || [],
       });
     } catch (err) {
-      // Endpoint may not exist yet — fail silently
       console.error('Failed to fetch reminders:', err);
     }
   };
@@ -131,6 +151,7 @@ const PatientDashboard = () => {
     const link = a.link;
     if (link.includes('tab=billing')) setActiveTab('billing');
     else if (link.includes('tab=wallet')) setActiveTab('wallet');
+    else if (link.includes('tab=statement')) setActiveTab('statement');
     else if (link.includes('tab=appointments')) setActiveTab('appointments');
     else if (link.includes('tab=prescriptions')) setActiveTab('prescriptions');
     else if (link.includes('tab=lab-results')) setActiveTab('lab-results');
@@ -530,7 +551,15 @@ const PatientDashboard = () => {
         >
           💳 Wallet
         </button>
-        {/* ✅ NEW: Immunizations tab */}
+        <button
+          className={`tab-btn ${activeTab === 'statement' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('statement');
+            if (!statement && !statementLoading) fetchStatement();
+          }}
+        >
+          📄 Statement
+        </button>
         <button
           className={`tab-btn ${activeTab === 'immunizations' ? 'active' : ''}`}
           onClick={() => setActiveTab('immunizations')}
@@ -553,7 +582,6 @@ const PatientDashboard = () => {
             </span>
           )}
         </button>
-        {/* ✅ NEW: Growth / Vitals tab */}
         <button
           className={`tab-btn ${activeTab === 'growth' ? 'active' : ''}`}
           onClick={() => setActiveTab('growth')}
@@ -621,6 +649,16 @@ const PatientDashboard = () => {
                   style={{ borderColor: '#10b981', background: '#f0fdf4' }}
                 >
                   <span>💳</span> My Wallet
+                </button>
+                <button
+                  className="quick-action-btn"
+                  onClick={() => {
+                    setActiveTab('statement');
+                    if (!statement && !statementLoading) fetchStatement();
+                  }}
+                  style={{ borderColor: '#0f3460', background: '#eff6ff' }}
+                >
+                  <span>📄</span> Statement
                 </button>
               </div>
             </div>
@@ -1002,6 +1040,442 @@ const PatientDashboard = () => {
                 💳 View All Transactions
               </button>
             </div>
+          </div>
+        )}
+
+        {/* ── Statement of Account ── */}
+        {activeTab === 'statement' && (
+          <div className="section-card">
+            <div className="section-header">
+              <h3>📄 Statement of Account</h3>
+              <button className="refresh-btn" onClick={fetchStatement}>
+                🔄
+              </button>
+            </div>
+
+            <p
+              style={{
+                margin: '0 0 16px 0',
+                fontSize: '13px',
+                color: '#6b7280',
+                lineHeight: '1.5',
+              }}
+            >
+              A complete record of every charge for services rendered and every payment
+              you have made. The <strong>Balance</strong> column shows your running balance —
+              positive means you owe the hospital, negative (shown in parentheses) means
+              you have credit.
+            </p>
+
+            {statementLoading ? (
+              <div className="empty-state">
+                <span className="empty-icon">⏳</span>
+                <p>Loading your statement…</p>
+              </div>
+            ) : statementError ? (
+              <div
+                style={{
+                  padding: '16px 20px',
+                  background: '#fee2e2',
+                  border: '1px solid #ef4444',
+                  borderRadius: '8px',
+                  color: '#991b1b',
+                  fontSize: '13px',
+                }}
+              >
+                ⚠️ Could not load your statement. Please try again later.
+                <button
+                  onClick={fetchStatement}
+                  style={{
+                    marginLeft: '12px',
+                    background: '#991b1b',
+                    color: 'white',
+                    border: 'none',
+                    padding: '4px 12px',
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : !statement ? (
+              <div className="empty-state">
+                <span className="empty-icon">📄</span>
+                <p>No statement available yet</p>
+              </div>
+            ) : (
+              <>
+                {/* Summary cards */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                    gap: '12px',
+                    marginBottom: '20px',
+                  }}
+                >
+                  <div
+                    style={{
+                      background: '#fef2f2',
+                      border: '1px solid #ef4444',
+                      padding: '14px',
+                      borderRadius: '10px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        color: '#991b1b',
+                        textTransform: 'uppercase',
+                        fontWeight: '600',
+                      }}
+                    >
+                      Total Charges
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '22px',
+                        fontWeight: '700',
+                        color: '#991b1b',
+                        marginTop: '4px',
+                      }}
+                    >
+                      {formatCurrency(statement.summary.totals.totalCharges)}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      background: '#f0fdf4',
+                      border: '1px solid #10b981',
+                      padding: '14px',
+                      borderRadius: '10px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        color: '#065f46',
+                        textTransform: 'uppercase',
+                        fontWeight: '600',
+                      }}
+                    >
+                      Total Payments
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '22px',
+                        fontWeight: '700',
+                        color: '#065f46',
+                        marginTop: '4px',
+                      }}
+                    >
+                      {formatCurrency(statement.summary.totals.totalCredits)}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      background:
+                        statement.summary.totals.outstandingBalance > 0
+                          ? '#fef2f2'
+                          : '#f0fdf4',
+                      border:
+                        '1px solid ' +
+                        (statement.summary.totals.outstandingBalance > 0
+                          ? '#ef4444'
+                          : '#10b981'),
+                      padding: '14px',
+                      borderRadius: '10px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        color:
+                          statement.summary.totals.outstandingBalance > 0
+                            ? '#991b1b'
+                            : '#065f46',
+                        textTransform: 'uppercase',
+                        fontWeight: '600',
+                      }}
+                    >
+                      {statement.summary.totals.outstandingBalance > 0
+                        ? 'You Owe'
+                        : 'Credit Balance'}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '22px',
+                        fontWeight: '700',
+                        color:
+                          statement.summary.totals.outstandingBalance > 0
+                            ? '#991b1b'
+                            : '#065f46',
+                        marginTop: '4px',
+                      }}
+                    >
+                      {formatCurrency(
+                        Math.abs(statement.summary.totals.outstandingBalance)
+                      )}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      background: '#eff6ff',
+                      border: '1px solid #3b82f6',
+                      padding: '14px',
+                      borderRadius: '10px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        color: '#1e40af',
+                        textTransform: 'uppercase',
+                        fontWeight: '600',
+                      }}
+                    >
+                      Wallet Balance
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '22px',
+                        fontWeight: '700',
+                        color: '#1e40af',
+                        marginTop: '4px',
+                      }}
+                    >
+                      {formatCurrency(statement.summary.totals.walletBalance)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Transaction table */}
+                {statement.entries.length === 0 ? (
+                  <div className="empty-state">
+                    <span className="empty-icon">📄</span>
+                    <p>No transactions recorded yet</p>
+                  </div>
+                ) : (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table
+                      style={{
+                        width: '100%',
+                        borderCollapse: 'collapse',
+                        fontSize: '13px',
+                      }}
+                    >
+                      <thead>
+                        <tr
+                          style={{
+                            background: '#f8fafc',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <th
+                            style={{
+                              padding: '10px 12px',
+                              fontSize: '11px',
+                              color: '#6b7280',
+                              fontWeight: '600',
+                            }}
+                          >
+                            Date
+                          </th>
+                          <th
+                            style={{
+                              padding: '10px 12px',
+                              fontSize: '11px',
+                              color: '#6b7280',
+                              fontWeight: '600',
+                            }}
+                          >
+                            Description
+                          </th>
+                          <th
+                            style={{
+                              padding: '10px 12px',
+                              fontSize: '11px',
+                              color: '#6b7280',
+                              fontWeight: '600',
+                              textAlign: 'right',
+                            }}
+                          >
+                            Charges
+                          </th>
+                          <th
+                            style={{
+                              padding: '10px 12px',
+                              fontSize: '11px',
+                              color: '#6b7280',
+                              fontWeight: '600',
+                              textAlign: 'right',
+                            }}
+                          >
+                            Payments
+                          </th>
+                          <th
+                            style={{
+                              padding: '10px 12px',
+                              fontSize: '11px',
+                              color: '#6b7280',
+                              fontWeight: '600',
+                              textAlign: 'right',
+                            }}
+                          >
+                            Balance
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {statement.entries.map((e, idx) => (
+                          <tr
+                            key={idx}
+                            style={{ borderTop: '1px solid #f3f4f6' }}
+                          >
+                            <td
+                              style={{
+                                padding: '10px 12px',
+                                color: '#6b7280',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {new Date(e.date).toLocaleDateString('en-NG', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </td>
+                            <td style={{ padding: '10px 12px' }}>
+                              <div style={{ fontWeight: '500' }}>
+                                {e.description}
+                              </div>
+                              {e.reference && (
+                                <div
+                                  style={{
+                                    fontSize: '11px',
+                                    color: '#9ca3af',
+                                    marginTop: '2px',
+                                  }}
+                                >
+                                  Ref: {e.reference}
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              style={{
+                                padding: '10px 12px',
+                                textAlign: 'right',
+                                color: e.debit > 0 ? '#dc2626' : '#9ca3af',
+                                fontWeight: e.debit > 0 ? '600' : '400',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {e.debit > 0 ? formatCurrency(e.debit) : '—'}
+                            </td>
+                            <td
+                              style={{
+                                padding: '10px 12px',
+                                textAlign: 'right',
+                                color: e.credit > 0 ? '#10b981' : '#9ca3af',
+                                fontWeight: e.credit > 0 ? '600' : '400',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {e.credit > 0 ? formatCurrency(e.credit) : '—'}
+                            </td>
+                            <td
+                              style={{
+                                padding: '10px 12px',
+                                textAlign: 'right',
+                                fontWeight: '700',
+                                whiteSpace: 'nowrap',
+                                color:
+                                  e.runningBalance > 0
+                                    ? '#dc2626'
+                                    : e.runningBalance < 0
+                                    ? '#10b981'
+                                    : '#6b7280',
+                              }}
+                            >
+                              {e.runningBalance > 0
+                                ? formatCurrency(e.runningBalance)
+                                : e.runningBalance < 0
+                                ? `(${formatCurrency(Math.abs(e.runningBalance))})`
+                                : '₦0'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr
+                          style={{
+                            background: '#f8fafc',
+                            borderTop: '2px solid #e5e7eb',
+                          }}
+                        >
+                          <td
+                            colSpan="2"
+                            style={{
+                              padding: '12px',
+                              fontWeight: '700',
+                              fontSize: '13px',
+                            }}
+                          >
+                            TOTALS
+                          </td>
+                          <td
+                            style={{
+                              padding: '12px',
+                              textAlign: 'right',
+                              fontWeight: '700',
+                              color: '#dc2626',
+                            }}
+                          >
+                            {formatCurrency(statement.summary.totals.totalCharges)}
+                          </td>
+                          <td
+                            style={{
+                              padding: '12px',
+                              textAlign: 'right',
+                              fontWeight: '700',
+                              color: '#10b981',
+                            }}
+                          >
+                            {formatCurrency(statement.summary.totals.totalCredits)}
+                          </td>
+                          <td
+                            style={{
+                              padding: '12px',
+                              textAlign: 'right',
+                              fontWeight: '700',
+                              color:
+                                statement.summary.totals.outstandingBalance > 0
+                                  ? '#dc2626'
+                                  : '#10b981',
+                            }}
+                          >
+                            {statement.summary.totals.outstandingBalance > 0
+                              ? formatCurrency(
+                                  statement.summary.totals.outstandingBalance
+                                )
+                              : `(${formatCurrency(
+                                  Math.abs(
+                                    statement.summary.totals.outstandingBalance
+                                  )
+                                )})`}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 

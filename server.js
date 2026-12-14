@@ -960,12 +960,14 @@ try {
 // ============================================================
 try {
   const createPatientHistoryRouter = require('./src/routes/patient-history');
-  const patientHistoryRouter = createPatientHistoryRouter({
-    prisma,
-    getTenantPrisma,
-    authenticate,
-  });
-  app.use('/api/v2', patientHistoryRouter);
+const patientHistoryRouter = createPatientHistoryRouter({
+  prisma,
+  getTenantPrisma,
+  authenticate,
+  authorize,
+  authenticatePatient,
+});
+app.use('/api/v2', patientHistoryRouter);
   console.log('✅ Patient history router mounted at /api/v2');
 } catch (err) {
   console.error('❌ Failed to mount patient history router:', err);
