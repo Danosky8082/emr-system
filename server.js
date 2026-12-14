@@ -952,6 +952,25 @@ try {
   console.log(`   Has /hospitals: ${routes.some(r => r.includes('/hospitals')) ? '✅ YES' : '❌ NO'}`);
   console.log(`   Route list: ${routes.join(', ') || '(none)'}`);
 
+  // ============================================================
+// PATIENT STATEMENT ROUTER — mounted fresh at /api/v2
+// 
+// This bypasses whatever is preventing the old
+// /api/patients/:id/transaction-history route from registering.
+// ============================================================
+try {
+  const createPatientHistoryRouter = require('./src/routes/patient-history');
+  const patientHistoryRouter = createPatientHistoryRouter({
+    prisma,
+    getTenantPrisma,
+    authenticate,
+  });
+  app.use('/api/v2', patientHistoryRouter);
+  console.log('✅ Patient history router mounted at /api/v2');
+} catch (err) {
+  console.error('❌ Failed to mount patient history router:', err);
+}
+
   app.use('/api/platform', platformRouter);
   console.log('✅ Platform routes mounted at /api/platform\n');
 } catch (err) {
@@ -15614,6 +15633,228 @@ app.get('/api/patients/:id/imaging-orders', authenticate, async (req, res) => {
     })));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+
+// ============================================================
+// STATEMENT OF ACCOUNT
+//
+// Returns a proper debit/credit statement with running balance.
+// This is what a patient sees and what an accountant uses to
+// reconcile.
+//
+// Debits  (money owed) come from:
+//   - BillingRecord.items  (charges for consultation, registration etc.)
+//   - MedicationTransaction with type Dispensed
+//   - LabOrder / ImagingOrder / Admission (if priced; currently
+//     they don't carry amounts so they appear as informational
+//     events only)
+//
+// Credits (money paid) come from:
+//   - WalletTransaction with type Deposit   → IN (credit to wallet)
+//   - WalletTransaction with type Payment   → OUT (debit to wallet, but
+//                                              credit against specific charge)
+//   - WalletTransaction with type Refund    → IN (credit back)
+//   - BillingRecord.paidAmount              → aggregated payment
+//
+// The statement is organized chronologically with a running
+// balance. Positive balance = patient owes hospital.
+// Negative = hospital owes patient (from prepayments).
+// ============================================================
+app.get(
+  '/api/patients/:id/statement-of-account',
+  authenticate,
+  authorize('Admin', 'ITAdmin', 'Accountant', 'BillingOfficer', 'Records'),
+  async (req, res) => {
+    try {
+      const { id: patientId } = req.params;
+      const { from, to } = req.query;
+
+      const fromDate = from ? new Date(from) : new Date(0);
+      const toDate = to ? new Date(to + 'T23:59:59') : new Date();
+
+      const patient = await req.db.patient.findUnique({
+        where: { id: patientId },
+        select: {
+          id: true,
+          hospitalId: true,
+          firstName: true,
+          lastName: true,
+          patientCategory: true,
+          createdAt: true,
+        },
+      });
+      if (!patient) {
+        return res.status(404).json({ error: 'Patient not found' });
+      }
+
+      const [billingRecords, medTx, wallet, admissions] = await Promise.all([
+        req.db.billingRecord.findMany({
+          where: { patientId },
+          orderBy: { createdAt: 'asc' },
+        }),
+        req.db.medicationTransaction.findMany({
+          where: { patientId, createdAt: { gte: fromDate, lte: toDate } },
+          include: { Medication: { select: { name: true } } },
+          orderBy: { createdAt: 'asc' },
+        }),
+        req.db.patientWallet.findUnique({
+          where: { patientId },
+          include: {
+            WalletTransaction: {
+              where: { createdAt: { gte: fromDate, lte: toDate } },
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        }),
+        req.db.admission.findMany({
+          where: { patientId, admissionDate: { gte: fromDate, lte: toDate } },
+          include: { Ward: { select: { name: true } } },
+          orderBy: { admissionDate: 'asc' },
+        }),
+      ]);
+
+      const entries = [];
+
+      // ── DEBITS: Charges from BillingRecord.items ──────────
+      for (const bill of billingRecords) {
+        const items = Array.isArray(bill.items) ? bill.items : [];
+        for (const item of items) {
+          entries.push({
+            date: bill.createdAt,
+            type: 'CHARGE',
+            category: item.category || 'Service',
+            description: item.name,
+            debit: Number(item.amount) || 0,
+            credit: 0,
+            reference: bill.invoiceNumber,
+            status: item.status || bill.status,
+            paidAmount: Number(item.paidAmount) || 0,
+            source: 'BillingRecord',
+            sourceId: bill.id,
+          });
+        }
+      }
+
+      // ── DEBITS: Drug dispenses ────────────────────────────
+      for (const m of medTx) {
+        if (m.transactionType !== 'Dispensed') continue;
+        entries.push({
+          date: m.createdAt,
+          type: 'CHARGE',
+          category: 'Pharmacy',
+          description: `Dispensed: ${m.quantity} × ${m.Medication?.name || 'Unknown'}`,
+          debit: Number(m.totalPrice) || 0,
+          credit: 0,
+          reference: m.reference,
+          status: 'Charged',
+          paidAmount: Number(m.totalPrice) || 0,
+          source: 'MedicationTransaction',
+          sourceId: m.id,
+        });
+      }
+
+      // ── CREDITS: Wallet deposits and refunds ─────────────
+      if (wallet?.WalletTransaction) {
+        for (const t of wallet.WalletTransaction) {
+          if (t.transactionType === 'Deposit') {
+            entries.push({
+              date: t.createdAt,
+              type: 'CREDIT',
+              category: 'Wallet Deposit',
+              description: t.description || 'Cash deposit to wallet',
+              debit: 0,
+              credit: Number(t.amount) || 0,
+              reference: t.reference,
+              status: t.status,
+              source: 'WalletTransaction',
+              sourceId: t.id,
+            });
+          } else if (t.transactionType === 'Refund') {
+            entries.push({
+              date: t.createdAt,
+              type: 'CREDIT',
+              category: 'Refund',
+              description: t.description || 'Refund to wallet',
+              debit: 0,
+              credit: Number(t.amount) || 0,
+              reference: t.reference,
+              status: t.status,
+              source: 'WalletTransaction',
+              sourceId: t.id,
+            });
+          } else if (t.transactionType === 'Payment') {
+            // Wallet payments are internal transfers from wallet to
+            // service. They reduce the wallet but don't affect the
+            // charge balance (the charge was recorded as a debit).
+            // So we mark them as "payment applied" rather than
+            // standalone credits.
+            entries.push({
+              date: t.createdAt,
+              type: 'PAYMENT_APPLIED',
+              category: t.category || 'Payment',
+              description: t.description || 'Wallet payment',
+              debit: 0,
+              credit: 0,            // doesn't affect charge balance
+              walletDebit: Number(t.amount) || 0,
+              reference: t.reference,
+              status: t.status,
+              source: 'WalletTransaction',
+              sourceId: t.id,
+            });
+          }
+        }
+      }
+
+      // ── Sort chronologically ──────────────────────────────
+      entries.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+      // ── Compute running balance ──────────────────────────
+      // "Balance" here = total charges − total credits (deposits + refunds).
+      // Positive balance means patient owes hospital.
+      // Negative means patient has prepaid (credit).
+      let runningBalance = 0;
+      let totalCharges = 0;
+      let totalCredits = 0;
+      let totalApplied = 0;
+
+      for (const e of entries) {
+        runningBalance += (e.debit || 0) - (e.credit || 0);
+        totalCharges += e.debit || 0;
+        totalCredits += e.credit || 0;
+        totalApplied += e.walletDebit || 0;
+
+        e.runningBalance = runningBalance;
+      }
+
+      // ── Summary ───────────────────────────────────────────
+      const summary = {
+        patient: {
+          id: patient.id,
+          hospitalId: patient.hospitalId,
+          name: `${patient.firstName} ${patient.lastName}`,
+          category: patient.patientCategory,
+        },
+        period: {
+          from: fromDate.toISOString(),
+          to: toDate.toISOString(),
+        },
+        totals: {
+          totalCharges,
+          totalCredits,
+          totalApplied,
+          outstandingBalance: runningBalance,
+          walletBalance: wallet?.balance || 0,
+        },
+        entryCount: entries.length,
+      };
+
+      res.json({ summary, entries });
+    } catch (error) {
+      console.error('Statement of account error:', error);
+      res.status(500).json({ error: error.message });
+    }
+  }
+);
 
 
 
