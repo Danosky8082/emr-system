@@ -115,7 +115,6 @@ const AppContent = () => {
         <Route path="/patient-dashboard" element={<PatientDashboard />} />
         <Route path="/patient-wallet" element={<PatientWallet />} />
         <Route path="/patient-change-credentials" element={<PatientChangeCredentials />} />
-        <Route path="patient-transactions/:id" element={<PatientTransactionHistory />} />
         <Route path="patient-statement/:id" element={<PatientStatement />} />
 
         {/* ============================================================
