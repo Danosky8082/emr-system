@@ -46,23 +46,35 @@ const api = axios.create({
 // PatientDashboard.jsx and Layout.jsx can coexist without one
 // overwriting the other's localStorage key.
 
+// Staff endpoints that happen to live under /patient/* but need the
+// staff token, not the patient token. Kept as a shared constant so
+// both interceptors use the same list.
+const STAFF_PATIENT_ROUTES = [
+  '/patient/setup-portal',
+  '/patient/reset-portal',
+  '/patient/force-change',
+];
+
+// Determine whether a URL should be authenticated as a patient.
+// Matches both the original /patient/* namespace AND the new
+// /v2/patient/* router (used for the statement of account).
+// Staff-only patient routes (setup-portal, reset-portal, force-change)
+// are explicitly excluded so they keep using the staff token.
+function isPatientUrl(url) {
+  const isStaffPatientRoute = STAFF_PATIENT_ROUTES.some((p) =>
+    url.startsWith(p)
+  );
+  if (url.startsWith('/patient/') && !isStaffPatientRoute) return true;
+  if (url.startsWith('/v2/patient/')) return true;
+  return false;
+}
+
 api.interceptors.request.use(
   (config) => {
     const url = config.url || '';
     let token = null;
 
-        // Staff endpoints that happen to live under /patient/* but need the
-    // staff token, not the patient token.
-    const STAFF_PATIENT_ROUTES = [
-      '/patient/setup-portal',
-      '/patient/reset-portal',
-      '/patient/force-change',
-    ];
-    const isStaffPatientRoute = STAFF_PATIENT_ROUTES.some((p) =>
-      url.startsWith(p)
-    );
-
-    if (url.startsWith('/patient/') && !isStaffPatientRoute) {
+    if (isPatientUrl(url)) {
       token = localStorage.getItem('patient_token');
     } else if (url.startsWith('/platform/')) {
       token = localStorage.getItem('platform_token');
@@ -97,17 +109,8 @@ api.interceptors.response.use(
     const url = error.config?.url || '';
     const onLoginPage = window.location.pathname.endsWith('/login');
 
-        if (status === 401 && !onLoginPage) {
-      const STAFF_PATIENT_ROUTES = [
-        '/patient/setup-portal',
-        '/patient/reset-portal',
-        '/patient/force-change',
-      ];
-      const isStaffPatientRoute = STAFF_PATIENT_ROUTES.some((p) =>
-        url.startsWith(p)
-      );
-
-      if (url.startsWith('/patient/') && !isStaffPatientRoute) {
+    if (status === 401 && !onLoginPage) {
+      if (isPatientUrl(url)) {
         localStorage.removeItem('patient_token');
         localStorage.removeItem('patient_data');
         localStorage.removeItem('must_change_password');
