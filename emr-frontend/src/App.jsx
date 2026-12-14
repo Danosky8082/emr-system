@@ -68,8 +68,7 @@ import ManageStaffIdTemplate from './pages/ManageStaffIdTemplate';
 import UpcomingVaccinations from './pages/UpcomingVaccinations';
 import HIVDashboard from './pages/HIVDashboard';
 import PartographPage from './pages/PartographPage';
-import OncologyDashboard from './pages/OncologyDashboard'
-import PatientTransactionHistory from './pages/PatientTransactionHistory';
+import OncologyDashboard from './pages/OncologyDashboard';
 import PatientStatement from './pages/PatientStatement';
 
 // ============ PATIENT PORTAL IMPORTS ============
