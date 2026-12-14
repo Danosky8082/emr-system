@@ -606,6 +606,56 @@ const SuperAdminDashboard = () => {
     }
   };
 
+  // ============================================================
+// RESET ADMIN PASSWORD (platform break-glass)
+//
+// Lets a PlatformAdmin reset the hospital's primary Admin password
+// without needing to be logged in as that hospital's Admin.
+// The backend generates a strong temp password and returns it
+// in the response — we display it in a modal so the operator
+// can copy it and hand it to the hospital admin.
+// ============================================================
+const [resetPwFor, setResetPwFor] = useState(null);
+const [resetPwResult, setResetPwResult] = useState(null);
+const [resetPwLoading, setResetPwLoading] = useState(false);
+const [resetPwCustom, setResetPwCustom] = useState('');
+
+const handleResetAdminPassword = (hospital) => {
+  setResetPwFor(hospital);
+  setResetPwResult(null);
+  setResetPwCustom('');
+};
+
+const confirmResetAdminPassword = async () => {
+  if (!resetPwFor) return;
+  if (!window.confirm(
+    `⚠️ Reset the Admin password for "${resetPwFor.name}"?\n\n`
+    + `This will IMMEDIATELY change the password. The current Admin `
+    + `will be locked out with their old password.\n\n`
+    + `Click OK to proceed.`
+  )) return;
+
+  setResetPwLoading(true);
+  try {
+    const body = resetPwCustom.trim()
+      ? { newPassword: resetPwCustom.trim() }
+      : {};   // omit → backend generates one
+    const res = await apiClient.post(
+      `/platform/hospitals/${resetPwFor.id}/reset-admin-password`,
+      body
+    );
+    setResetPwResult(res.data);
+    toast.success(`Password reset for ${res.data.admin.email}`);
+    fetchData();  // refresh row state
+  } catch (error) {
+    toast.error(error.response?.data?.error || 'Failed to reset admin password');
+  } finally {
+    setResetPwLoading(false);
+  }
+};
+
+  
+
   // ═══════════════════════════════════════════════════════
   // ONBOARDING
   // ═══════════════════════════════════════════════════════
@@ -864,6 +914,42 @@ const SuperAdminDashboard = () => {
       h.trialEndsAt &&
       new Date(h.trialEndsAt).getTime() < Date.now()
   ).length;
+
+
+  // ============================================================
+// RESET PASSWORD MESSAGE BUILDER
+//
+// Produces a ready-to-send WhatsApp/SMS/email message from
+// the API response of POST /platform/hospitals/:id/reset-admin-password.
+//
+// The response shape is:
+//   {
+//     success: true,
+//     hospitalName: "...",
+//     admin: { name, email, username, employeeId, role },
+//     newPassword: "...",       ← only shown on this response
+//     generated: true|false,
+//     loginUrl: "https://.../h/<slug>/login",
+//   }
+// ============================================================
+const buildResetPasswordMessage = (r) => {
+  if (!r) return '';
+  const adminName = r.admin?.name || 'Admin';
+  const username = r.admin?.username || r.admin?.employeeId || '(see admin)';
+  return [
+    `Hi ${adminName},`,
+    ``,
+    `Your NexGen EMR password for ${r.hospitalName} has been reset.`,
+    ``,
+    `Username: ${username}`,
+    `New password: ${r.newPassword}`,
+    `Login: ${r.loginUrl}`,
+    ``,
+    `Please log in and change your password immediately.`,
+    ``,
+    `— NexGen EMR Platform`,
+  ].join('\n');
+};
 
   if (loading) return <div className="spinner" />;
 
@@ -1191,17 +1277,32 @@ const SuperAdminDashboard = () => {
                           )}
 
                           <button
-                            onClick={() => handleShowCredentials(h)}
-                            title="View admin username and login URL"
-                            style={{
-                              background: '#0f3460', color: 'white', border: 'none',
-                              padding: '4px 10px', borderRadius: '6px',
-                              fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            🔑 Credentials
-                          </button>
+  onClick={() => handleShowCredentials(h)}
+  title="View admin username and login URL"
+  style={{
+    background: '#0f3460', color: 'white', border: 'none',
+    padding: '4px 10px', borderRadius: '6px',
+    fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  }}
+>
+  🔑 Credentials
+</button>
+
+{!isDeleted && (
+  <button
+    onClick={() => handleResetAdminPassword(h)}
+    title="Reset the hospital Admin's password (platform break-glass)"
+    style={{
+      background: '#dc2626', color: 'white', border: 'none',
+      padding: '4px 10px', borderRadius: '6px',
+      fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+      whiteSpace: 'nowrap',
+    }}
+  >
+    🔓 Reset Admin PW
+  </button>
+)}
 
                           {!isDeleted && (
                             <button
@@ -1538,6 +1639,273 @@ const SuperAdminDashboard = () => {
           </div>
         </div>
       )}
+
+      {/* ═══════════════════════════════════════════════════
+    RESET ADMIN PASSWORD MODAL
+    ═══════════════════════════════════════════════════ */}
+{resetPwFor && (
+  <div
+    className="modal-overlay"
+    onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
+  >
+    <div
+      className="modal-content"
+      onClick={(e) => e.stopPropagation()}
+      style={{ maxWidth: '560px' }}
+    >
+      <div className="modal-header">
+        <h3>🔓 Reset Admin Password — {resetPwFor.name}</h3>
+        <button
+          className="modal-close"
+          onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
+        >
+          ×
+        </button>
+      </div>
+
+      <div className="modal-body">
+        {!resetPwResult ? (
+          <>
+            <div
+              style={{
+                background: '#fef3c7',
+                border: '1px solid #f59e0b',
+                borderRadius: '8px',
+                padding: '12px 16px',
+                marginBottom: '16px',
+                fontSize: '13px',
+                color: '#78350f',
+              }}
+            >
+              ⚠️ This immediately changes the hospital Admin's password.
+              Use this when the Admin has lost their credentials and no one
+              inside the hospital can log in to use Staff Management → Reset PW.
+            </div>
+
+            <div className="form-group">
+              <label>New password (optional)</label>
+              <input
+                type="text"
+                value={resetPwCustom}
+                onChange={(e) => setResetPwCustom(e.target.value)}
+                placeholder="Leave blank to auto-generate a strong temp password"
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #d1d5db',
+                  fontSize: '14px',
+                }}
+              />
+              <small style={{ color: '#6b7280', display: 'block', marginTop: 6 }}>
+                If you type one, it must be at least 8 characters. If you
+                leave it blank, the server will generate a strong one and
+                show it on the next screen.
+              </small>
+            </div>
+          </>
+        ) : (
+          <>
+            <div
+              style={{
+                background: '#f0fdf4',
+                border: '1px solid #10b981',
+                borderRadius: '8px',
+                padding: '12px 16px',
+                marginBottom: '16px',
+                fontSize: '13px',
+                color: '#065f46',
+              }}
+            >
+              ✅ Password reset successfully. Copy the new password below
+              <strong> now</strong> — it will not be shown again.
+            </div>
+
+            <div style={{ display: 'grid', gap: '10px', marginBottom: '16px' }}>
+              <div>
+                <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
+                  Admin
+                </label>
+                <div style={{ fontSize: '14px', fontWeight: 600, marginTop: 2 }}>
+                  {resetPwResult.admin.name} ({resetPwResult.admin.email})
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
+                  Username
+                </label>
+                <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                  <input
+                    readOnly
+                    value={resetPwResult.admin.username || resetPwResult.admin.employeeId || ''}
+                    onFocus={(e) => e.target.select()}
+                    style={{
+                      flex: 1,
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #d1d5db',
+                      fontSize: '14px',
+                      fontFamily: 'monospace',
+                      background: '#f9fafb',
+                      fontWeight: 600,
+                    }}
+                  />
+                  <button
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(
+                          resetPwResult.admin.username || resetPwResult.admin.employeeId || ''
+                        );
+                        toast.success('Username copied');
+                      } catch {
+                        toast.error('Clipboard not available');
+                      }
+                    }}
+                    style={{
+                      padding: '10px 16px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      background: '#0f3460',
+                      color: 'white',
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                    }}
+                  >
+                    📋
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
+                  New Password
+                </label>
+                <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                  <input
+                    readOnly
+                    value={resetPwResult.newPassword}
+                    onFocus={(e) => e.target.select()}
+                    style={{
+                      flex: 1,
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '2px solid #10b981',
+                      fontSize: '16px',
+                      fontFamily: 'monospace',
+                      background: '#f0fdf4',
+                      fontWeight: 700,
+                      letterSpacing: '0.5px',
+                    }}
+                  />
+                  <button
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(resetPwResult.newPassword);
+                        toast.success('Password copied');
+                      } catch {
+                        toast.error('Clipboard not available');
+                      }
+                    }}
+                    style={{
+                      padding: '10px 16px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      background: '#10b981',
+                      color: 'white',
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                    }}
+                  >
+                    📋
+                  </button>
+                </div>
+                {resetPwResult.generated && (
+                  <small style={{ color: '#6b7280', display: 'block', marginTop: 6 }}>
+                    Auto-generated. Advise the admin to change it after logging in.
+                  </small>
+                )}
+              </div>
+
+              <div>
+                <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
+                  Login URL
+                </label>
+                <div style={{ fontSize: '12px', fontFamily: 'monospace', marginTop: 4, wordBreak: 'break-all', color: '#374151' }}>
+                  {resetPwResult.loginUrl}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+           <div className="modal-footer" style={{ flexWrap: 'wrap', gap: '8px' }}>
+        {!resetPwResult ? (
+          <>
+            <button
+              className="btn btn-secondary"
+              onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
+              disabled={resetPwLoading}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={confirmResetAdminPassword}
+              disabled={resetPwLoading}
+              style={{
+                background: resetPwLoading ? '#9ca3af' : '#dc2626',
+                cursor: resetPwLoading ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {resetPwLoading ? '⏳ Resetting…' : '🔓 Confirm Reset'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              className="btn btn-primary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    buildResetPasswordMessage(resetPwResult)
+                  );
+                  toast.success('Message copied');
+                } catch {
+                  toast.error('Clipboard not available');
+                }
+              }}
+              style={{ background: '#10b981' }}
+            >
+              📋 Copy as Message
+            </button>
+
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                buildResetPasswordMessage(resetPwResult)
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-primary"
+              style={{ background: '#25D366', textDecoration: 'none' }}
+            >
+              💬 Share via WhatsApp
+            </a>
+
+            <button
+              className="btn btn-primary"
+              onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
+              style={{ background: '#0f3460' }}
+            >
+              Done
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  </div>
+)}
 
       {/* ═══════════════════════════════════════════════════
           EDIT MODAL

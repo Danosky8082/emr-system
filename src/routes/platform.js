@@ -1138,4 +1138,148 @@ router.patch(
   }
 );
 
+// ============================================================
+// POST /api/platform/hospitals/:id/reset-admin-password
+//
+// Platform admin resets the password of the primary Admin of a
+// hospital. This is the "break glass" path when the hospital
+// admin has lost their credentials and no one inside the hospital
+// can log in to fix it.
+//
+// Accepts { newPassword } in the body. If omitted, generates a
+// strong temporary password and returns it in the response so the
+// platform admin can copy it and hand it to the hospital admin.
+//
+// Also sets mustChangePassword=true on the staff record (the
+// column already exists in your schema) so the admin is forced
+// to change it on next login — but note: your current login
+// flow does not enforce that flag, so this is informational only
+// until you add enforcement. That's fine for now.
+// ============================================================
+router.post(
+  '/hospitals/:id/reset-admin-password',
+  authenticatePlatform,
+  requirePlatformAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { newPassword: providedPassword } = req.body || {};
+
+      // Load hospital + its primary admin
+      const hospital = await prisma.hospital.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          Staff: {
+            where: { role: { in: ['Admin', 'ITAdmin'] }, isActive: true },
+            orderBy: { createdAt: 'asc' },   // earliest admin = the primary one
+            take: 1,
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              username: true,
+              employeeId: true,
+              role: true,
+            },
+          },
+        },
+      });
+
+      if (!hospital) {
+        return res.status(404).json({ error: 'Hospital not found' });
+      }
+      const admin = hospital.Staff?.[0];
+      if (!admin) {
+        return res.status(404).json({
+          error: 'No active Admin or ITAdmin found for this hospital. '
+            + 'Create one via Staff Management first (requires hospital login).',
+          code: 'NO_ADMIN_ON_FILE',
+        });
+      }
+
+      // Validate provided password, or generate one
+      let password;
+      let generated = false;
+      if (providedPassword) {
+        if (typeof providedPassword !== 'string' || providedPassword.length < 8) {
+          return res.status(400).json({
+            error: 'newPassword must be at least 8 characters',
+          });
+        }
+        password = providedPassword;
+      } else {
+        // 12-char password: mixed case + digits + symbol, no ambiguous chars
+        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+        const symbols = '!@#$%&*';
+        let out = '';
+        for (let i = 0; i < 10; i++) {
+          out += alphabet[Math.floor(Math.random() * alphabet.length)];
+        }
+        out += symbols[Math.floor(Math.random() * symbols.length)];
+        out += Math.floor(Math.random() * 10);
+        password = out;
+        generated = true;
+      }
+
+      const hashed = await bcrypt.hash(password, SALT_ROUNDS);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.staff.update({
+          where: { id: admin.id },
+          data: {
+            password: hashed,
+            mustChangePassword: true,
+            // Clear any lockout state
+            isActive: true,
+          },
+        });
+
+        // Audit at platform level (tenantId set to the hospital so
+        // its own audit log shows the platform intervention too)
+        await tx.auditLog.create({
+          data: {
+            tenantId: hospital.id,
+            staffId: null,   // platform action — no staffId
+            action: 'PLATFORM_RESET_ADMIN_PASSWORD',
+            module: 'Auth',
+            details:
+              `Platform admin reset password for hospital Admin `
+              + `${admin.firstName} ${admin.lastName} (${admin.email}). `
+              + `Generated: ${generated ? 'yes' : 'no'}.`,
+          },
+        }).catch(() => {}); // audit failure must not block the reset
+      });
+
+      console.log(
+        `🔑 [PLATFORM] Password reset for ${hospital.name} — admin ${admin.email}`
+      );
+
+      return res.json({
+        success: true,
+        hospitalName: hospital.name,
+        admin: {
+          id: admin.id,
+          name: `${admin.firstName} ${admin.lastName}`,
+          email: admin.email,
+          username: admin.username,
+          employeeId: admin.employeeId,
+          role: admin.role,
+        },
+        // Return the plaintext password ONLY on this response so
+        // the platform admin can copy it. Never stored.
+        newPassword: password,
+        generated,
+        loginUrl: `${(process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].replace(/\/+$/, '')}/h/${hospital.slug}/login`,
+      });
+    } catch (err) {
+      console.error('❌ [PLATFORM] reset-admin-password error:', err);
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
 module.exports = router;
