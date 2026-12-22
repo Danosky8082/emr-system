@@ -652,6 +652,10 @@
     .table-container.permissions-table {
         max-height: calc(100vh - 200px);
     }
+        .table-container.permissions-table table {
+            width: max-content;
+            min-width: 100%;
+        }
 }
 
 @media (max-width: 768px) {
@@ -882,4 +886,40 @@
     display: flex;
     justify-content: flex-end;
     gap: 12px;
+}
+
+/* ============================================================
+   Permissions table — visible horizontal scrollbar
+   Forces the scrollbar to always appear on overflow, even on
+   macOS / Windows 11 where scrollbars are hidden by default.
+   ============================================================ */
+.table-container.permissions-table::-webkit-scrollbar {
+    height: 14px;
+    width: 14px;
+    background: #f1f5f9;
+}
+
+.table-container.permissions-table::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 7px;
+    border: 3px solid #f1f5f9;
+}
+
+.table-container.permissions-table::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+}
+
+.table-container.permissions-table::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 7px;
+}
+
+.table-container.permissions-table::-webkit-scrollbar-corner {
+    background: #f1f5f9;
+}
+
+/* Firefox (standard CSS — no ::-webkit prefix needed) */
+.table-container.permissions-table {
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 #f1f5f9;
 }
