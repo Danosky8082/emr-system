@@ -126,6 +126,15 @@
     font-size: 14px;
 }
 
+/* ============================================================
+   Permissions table — override the width to make the table
+   grow beyond its container (triggers horizontal scroll)
+   ============================================================ */
+.table-container.permissions-table table {
+    width: max-content;
+    min-width: 100%;
+}
+
 .table-container th {
     background: #f8f9fa;
     padding: 12px 16px;
