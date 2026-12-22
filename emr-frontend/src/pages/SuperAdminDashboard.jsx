@@ -13,9 +13,13 @@ import api from '../api/client';
 import Modal from '../components/Modal';
 import './Dashboard.css';
 import { clearAllSessions } from '../utils/clearAllSessions';
+import {
+  PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid,
+} from 'recharts';
 
 // ============================================================
-// INLINE QR CODE (unchanged — same as original)
+// INLINE QR CODE
 // ============================================================
 const EXP = new Uint8Array(512);
 const LOG = new Uint8Array(256);
@@ -296,6 +300,19 @@ function InlineQRCode({ value, size = 220, fg = '#000000', bg = '#ffffff' }) {
 }
 
 // ============================================================
+// CHART COLOR PALETTE (module-level constant)
+// ============================================================
+const CHART_COLORS = {
+  plans: ['#0f3460', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4'],
+  status: {
+    'Active': '#10b981',
+    'Trial (active)': '#3b82f6',
+    'Trial (expired)': '#ef4444',
+    'Suspended': '#f59e0b',
+  },
+};
+
+// ============================================================
 // MAIN COMPONENT
 // ============================================================
 const SuperAdminDashboard = () => {
@@ -354,6 +371,12 @@ const SuperAdminDashboard = () => {
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const fileInputRef = useRef(null);
 
+  // Reset admin password
+  const [resetPwFor, setResetPwFor] = useState(null);
+  const [resetPwResult, setResetPwResult] = useState(null);
+  const [resetPwLoading, setResetPwLoading] = useState(false);
+  const [resetPwCustom, setResetPwCustom] = useState('');
+
   const apiClient = api;
 
   // ═══════════════════════════════════════════════════════
@@ -408,6 +431,71 @@ const SuperAdminDashboard = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
+
+  // ═══════════════════════════════════════════════════════
+  // DERIVED / CHART DATA (hooks must be inside the component)
+  // ═══════════════════════════════════════════════════════
+  const planDistribution = useMemo(() => {
+    const active = hospitals.filter((h) => !h.deletedAt);
+    const counts = {};
+    active.forEach((h) => {
+      const plan = (h.plan || 'trial').toLowerCase();
+      counts[plan] = (counts[plan] || 0) + 1;
+    });
+    return Object.entries(counts).map(([name, value]) => ({
+      name: name.charAt(0).toUpperCase() + name.slice(1),
+      value,
+    }));
+  }, [hospitals]);
+
+  const statusDistribution = useMemo(() => {
+    const active = hospitals.filter((h) => !h.deletedAt);
+    const now = Date.now();
+    const buckets = {
+      Active: 0,
+      'Trial (active)': 0,
+      'Trial (expired)': 0,
+      Suspended: 0,
+    };
+    active.forEach((h) => {
+      if (!h.isActive) { buckets.Suspended++; return; }
+      const isTrial = h.plan === 'trial';
+      const expired = isTrial && h.trialEndsAt && new Date(h.trialEndsAt).getTime() < now;
+      if (expired) buckets['Trial (expired)']++;
+      else if (isTrial) buckets['Trial (active)']++;
+      else buckets.Active++;
+    });
+    return Object.entries(buckets)
+      .filter(([, value]) => value > 0)
+      .map(([name, value]) => ({ name, value }));
+  }, [hospitals]);
+
+  const topHospitalsByStaff = useMemo(() => {
+    return [...hospitals]
+      .filter((h) => !h.deletedAt)
+      .sort((a, b) => (b._count?.Staff || 0) - (a._count?.Staff || 0))
+      .slice(0, 8)
+      .map((h) => ({
+        name: h.name.length > 18 ? h.name.slice(0, 17) + '…' : h.name,
+        Staff: h._count?.Staff || 0,
+        Patients: h._count?.Patient || 0,
+      }));
+  }, [hospitals]);
+
+  const visibleHospitals = useMemo(() => {
+    return showDeleted ? hospitals : hospitals.filter((h) => !h.deletedAt);
+  }, [hospitals, showDeleted]);
+
+  const deletedCount = hospitals.filter((h) => !!h.deletedAt).length;
+  const activeCount = hospitals.filter((h) => !h.deletedAt).length;
+
+  const expiredTrialCount = hospitals.filter(
+    (h) =>
+      !h.deletedAt &&
+      h.plan === 'trial' &&
+      h.trialEndsAt &&
+      new Date(h.trialEndsAt).getTime() < Date.now()
+  ).length;
 
   // ═══════════════════════════════════════════════════════
   // QUICK ADD
@@ -479,24 +567,17 @@ const SuperAdminDashboard = () => {
     if (!editingHospital) return;
     setSavingEdit(true);
     try {
-      // 1. Base fields (name, slug, plan, etc.)
-      //    Strip trialEndsAt — /hospitals/:id doesn't accept it; sending
-      //    it there would be silently ignored.
       const { trialEndsAt, ...baseFields } = editForm;
       await apiClient.patch(
         `/platform/hospitals/${editingHospital.id}`,
         baseFields
       );
-
-      // 2. Trial end date — the dedicated route, sent as null when cleared
-      //    so the backend can distinguish "clear" from "leave unchanged".
       if (trialEndsAt !== undefined) {
         await apiClient.patch(
           `/platform/hospitals/${editingHospital.id}/trial`,
           { trialEndsAt: trialEndsAt || null }
         );
       }
-
       toast.success('Hospital details updated');
       setEditingHospital(null);
       fetchData();
@@ -606,55 +687,42 @@ const SuperAdminDashboard = () => {
     }
   };
 
-  // ============================================================
-// RESET ADMIN PASSWORD (platform break-glass)
-//
-// Lets a PlatformAdmin reset the hospital's primary Admin password
-// without needing to be logged in as that hospital's Admin.
-// The backend generates a strong temp password and returns it
-// in the response — we display it in a modal so the operator
-// can copy it and hand it to the hospital admin.
-// ============================================================
-const [resetPwFor, setResetPwFor] = useState(null);
-const [resetPwResult, setResetPwResult] = useState(null);
-const [resetPwLoading, setResetPwLoading] = useState(false);
-const [resetPwCustom, setResetPwCustom] = useState('');
+  // ═══════════════════════════════════════════════════════
+  // RESET ADMIN PASSWORD
+  // ═══════════════════════════════════════════════════════
+  const handleResetAdminPassword = (hospital) => {
+    setResetPwFor(hospital);
+    setResetPwResult(null);
+    setResetPwCustom('');
+  };
 
-const handleResetAdminPassword = (hospital) => {
-  setResetPwFor(hospital);
-  setResetPwResult(null);
-  setResetPwCustom('');
-};
+  const confirmResetAdminPassword = async () => {
+    if (!resetPwFor) return;
+    if (!window.confirm(
+      `⚠️ Reset the Admin password for "${resetPwFor.name}"?\n\n`
+      + `This will IMMEDIATELY change the password. The current Admin `
+      + `will be locked out with their old password.\n\n`
+      + `Click OK to proceed.`
+    )) return;
 
-const confirmResetAdminPassword = async () => {
-  if (!resetPwFor) return;
-  if (!window.confirm(
-    `⚠️ Reset the Admin password for "${resetPwFor.name}"?\n\n`
-    + `This will IMMEDIATELY change the password. The current Admin `
-    + `will be locked out with their old password.\n\n`
-    + `Click OK to proceed.`
-  )) return;
-
-  setResetPwLoading(true);
-  try {
-    const body = resetPwCustom.trim()
-      ? { newPassword: resetPwCustom.trim() }
-      : {};   // omit → backend generates one
-    const res = await apiClient.post(
-      `/platform/hospitals/${resetPwFor.id}/reset-admin-password`,
-      body
-    );
-    setResetPwResult(res.data);
-    toast.success(`Password reset for ${res.data.admin.email}`);
-    fetchData();  // refresh row state
-  } catch (error) {
-    toast.error(error.response?.data?.error || 'Failed to reset admin password');
-  } finally {
-    setResetPwLoading(false);
-  }
-};
-
-  
+    setResetPwLoading(true);
+    try {
+      const body = resetPwCustom.trim()
+        ? { newPassword: resetPwCustom.trim() }
+        : {};
+      const res = await apiClient.post(
+        `/platform/hospitals/${resetPwFor.id}/reset-admin-password`,
+        body
+      );
+      setResetPwResult(res.data);
+      toast.success(`Password reset for ${res.data.admin.email}`);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to reset admin password');
+    } finally {
+      setResetPwLoading(false);
+    }
+  };
 
   // ═══════════════════════════════════════════════════════
   // ONBOARDING
@@ -900,152 +968,182 @@ const confirmResetAdminPassword = async () => {
     return colors[role] || { bg: '#f3f4f6', color: '#374151' };
   };
 
-  const visibleHospitals = useMemo(() => {
-    return showDeleted ? hospitals : hospitals.filter((h) => !h.deletedAt);
-  }, [hospitals, showDeleted]);
-
-  const deletedCount = hospitals.filter((h) => !!h.deletedAt).length;
-  const activeCount = hospitals.filter((h) => !h.deletedAt).length;
-
-  const expiredTrialCount = hospitals.filter(
-    (h) =>
-      !h.deletedAt &&
-      h.plan === 'trial' &&
-      h.trialEndsAt &&
-      new Date(h.trialEndsAt).getTime() < Date.now()
-  ).length;
-
-
-  // ============================================================
-// RESET PASSWORD MESSAGE BUILDER
-//
-// Produces a ready-to-send WhatsApp/SMS/email message from
-// the API response of POST /platform/hospitals/:id/reset-admin-password.
-//
-// The response shape is:
-//   {
-//     success: true,
-//     hospitalName: "...",
-//     admin: { name, email, username, employeeId, role },
-//     newPassword: "...",       ← only shown on this response
-//     generated: true|false,
-//     loginUrl: "https://.../h/<slug>/login",
-//   }
-// ============================================================
-const buildResetPasswordMessage = (r) => {
-  if (!r) return '';
-  const adminName = r.admin?.name || 'Admin';
-  const username = r.admin?.username || r.admin?.employeeId || '(see admin)';
-  return [
-    `Hi ${adminName},`,
-    ``,
-    `Your NexGen EMR password for ${r.hospitalName} has been reset.`,
-    ``,
-    `Username: ${username}`,
-    `New password: ${r.newPassword}`,
-    `Login: ${r.loginUrl}`,
-    ``,
-    `Please log in and change your password immediately.`,
-    ``,
-    `— NexGen EMR Platform`,
-  ].join('\n');
-};
+  // ═══════════════════════════════════════════════════════
+  // RESET PASSWORD MESSAGE BUILDER
+  // ═══════════════════════════════════════════════════════
+  const buildResetPasswordMessage = (r) => {
+    if (!r) return '';
+    const adminName = r.admin?.name || 'Admin';
+    const username = r.admin?.username || r.admin?.employeeId || '(see admin)';
+    return [
+      `Hi ${adminName},`,
+      ``,
+      `Your NexGen EMR password for ${r.hospitalName} has been reset.`,
+      ``,
+      `Username: ${username}`,
+      `New password: ${r.newPassword}`,
+      `Login: ${r.loginUrl}`,
+      ``,
+      `Please log in and change your password immediately.`,
+      ``,
+      `— NexGen EMR Platform`,
+    ].join('\n');
+  };
 
   if (loading) return <div className="spinner" />;
 
   return (
     <div className="dashboard">
       {/* ═══════════════════════════════════════════════════
-          PAGE HEADER
+          HERO HEADER — professional platform overview
           ═══════════════════════════════════════════════════ */}
       <div
-        className="page-header"
         style={{
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          flexWrap: 'wrap', gap: '12px',
+          background: 'linear-gradient(135deg, #0f3460 0%, #1a4a7a 50%, #2563eb 100%)',
+          borderRadius: '20px',
+          padding: '32px 36px',
+          marginBottom: '24px',
+          color: 'white',
+          position: 'relative',
+          overflow: 'hidden',
+          boxShadow: '0 10px 30px rgba(15, 52, 96, 0.25)',
         }}
       >
-        <div>
-          <h2 style={{ margin: 0 }}>🌐 NexGen EMR Platform — Overview</h2>
-          {user && (
-            <p style={{ margin: '4px 0 0 0', color: '#6b7280', fontSize: '13px' }}>
-              Signed in as <strong>{user.firstName} {user.lastName}</strong> ({user.role})
-            </p>
-          )}
-        </div>
+        <div
+          style={{
+            position: 'absolute', top: '-60px', right: '-60px',
+            width: '200px', height: '200px', borderRadius: '50%',
+            background: 'rgba(255, 255, 255, 0.08)',
+            pointerEvents: 'none',
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute', bottom: '-80px', right: '100px',
+            width: '160px', height: '160px', borderRadius: '50%',
+            background: 'rgba(255, 255, 255, 0.06)',
+            pointerEvents: 'none',
+          }}
+        />
 
-        <div className="platform-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {activeTab === 'hospitals' && (
-            <>
-              <button
-                className="btn btn-primary"
-                onClick={() => navigate('/register-hospital')}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  background: '#0f3460', color: 'white', border: 'none',
-                  padding: '10px 18px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer',
-                }}
-              >
-                <span style={{ fontSize: '16px' }}>🚀</span> Register New Hospital
-              </button>
-              <button
-                className="btn btn-secondary"
-                onClick={() => setShowModal(true)}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  background: '#e5e7eb', color: '#1f2937', border: '1px solid #d1d5db',
-                  padding: '10px 18px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer',
-                }}
-              >
-                <span style={{ fontSize: '16px' }}>➕</span> Quick Add
-              </button>
-              <button
-                onClick={handleBackfillPermissions}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d',
-                  padding: '10px 18px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer',
-                }}
-              >
-                🔧 Fix Permissions
-              </button>
-              <button
-                onClick={handleBackfillStarterData}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  background: '#dbeafe', color: '#1e40af', border: '1px solid #93c5fd',
-                  padding: '10px 18px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer',
-                }}
-              >
-                📦 Fix Starter Data
-              </button>
-            </>
-          )}
-
-          {activeTab === 'users' && (
-            <button
-              className="btn btn-primary"
-              onClick={() => setShowUserModal(true)}
+        <div
+          style={{
+            display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
+            flexWrap: 'wrap', gap: '16px', position: 'relative', zIndex: 1,
+          }}
+        >
+          <div>
+            <div
               style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                background: '#0f3460', color: 'white', border: 'none',
-                padding: '10px 18px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', gap: '8px',
+                background: 'rgba(255, 255, 255, 0.15)',
+                padding: '6px 14px', borderRadius: '20px',
+                fontSize: '11px', fontWeight: '700', letterSpacing: '0.5px',
+                marginBottom: '12px',
               }}
             >
-              <span style={{ fontSize: '16px' }}>➕</span> Add Platform User
-            </button>
-          )}
+              <span
+                style={{
+                  width: '8px', height: '8px', borderRadius: '50%',
+                  background: '#10b981', boxShadow: '0 0 8px #10b981',
+                }}
+              />
+              LIVE PLATFORM
+            </div>
+            <h1
+              style={{
+                margin: 0, fontSize: '32px', fontWeight: '800',
+                letterSpacing: '-0.5px', lineHeight: 1.1,
+              }}
+            >
+              NexGen EMR
+            </h1>
+            <p
+              style={{
+                margin: '8px 0 0 0', fontSize: '15px',
+                color: 'rgba(255, 255, 255, 0.85)', fontWeight: '500',
+              }}
+            >
+              Multi-tenant Hospital Management Platform
+            </p>
+            {user && (
+              <p
+                style={{
+                  margin: '16px 0 0 0', fontSize: '13px',
+                  color: 'rgba(255, 255, 255, 0.75)',
+                }}
+              >
+                Signed in as{' '}
+                <strong style={{ color: 'white' }}>
+                  {user.firstName} {user.lastName}
+                </strong>{' '}
+                · <span style={{ opacity: 0.85 }}>{user.role}</span>
+              </p>
+            )}
+          </div>
 
-          <button
-            onClick={handleLogout}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              background: '#fee2e2', color: '#991b1b', border: '1px solid #fecaca',
-              padding: '10px 18px', borderRadius: '8px', fontWeight: 600, cursor: 'pointer',
-            }}
+          <div
+            className="platform-actions"
+            style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}
           >
-            🚪 Logout
-          </button>
+            {activeTab === 'hospitals' && (
+              <>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => navigate('/register-hospital')}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '6px',
+                    background: 'white', color: '#0f3460', border: 'none',
+                    padding: '10px 20px', borderRadius: '10px',
+                    fontWeight: '700', cursor: 'pointer', fontSize: '14px',
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+                  }}
+                >
+                  🚀 Register Hospital
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setShowModal(true)}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '6px',
+                    background: 'rgba(255, 255, 255, 0.15)', color: 'white',
+                    border: '1px solid rgba(255, 255, 255, 0.3)',
+                    padding: '10px 20px', borderRadius: '10px',
+                    fontWeight: '700', cursor: 'pointer', fontSize: '14px',
+                    backdropFilter: 'blur(10px)',
+                  }}
+                >
+                  ➕ Quick Add
+                </button>
+              </>
+            )}
+            {activeTab === 'users' && (
+              <button
+                className="btn btn-primary"
+                onClick={() => setShowUserModal(true)}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  background: 'white', color: '#0f3460', border: 'none',
+                  padding: '10px 20px', borderRadius: '10px',
+                  fontWeight: '700', cursor: 'pointer', fontSize: '14px',
+                }}
+              >
+                ➕ Add Platform User
+              </button>
+            )}
+            <button
+              onClick={handleLogout}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                background: 'rgba(239, 68, 68, 0.9)', color: 'white',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
+                padding: '10px 20px', borderRadius: '10px',
+                fontWeight: '700', cursor: 'pointer', fontSize: '14px',
+              }}
+            >
+              🚪 Logout
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1088,36 +1186,320 @@ const buildResetPasswordMessage = (r) => {
           ═══════════════════════════════════════════════════ */}
       {activeTab === 'hospitals' && (
         <>
+          {/* ═══ STAT CARDS ═══ */}
           {stats && (
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon">🏥</div>
-                <div className="stat-info">
-                  <div className="stat-value">{stats.totalHospitals}</div>
-                  <div className="stat-label">Total Hospitals</div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: '16px',
+                marginBottom: '24px',
+              }}
+            >
+              <div
+                style={{
+                  background: 'white', padding: '22px 24px', borderRadius: '16px',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+                  borderLeft: '5px solid #0f3460',
+                  display: 'flex', alignItems: 'center', gap: '16px',
+                }}
+              >
+                <div
+                  style={{
+                    width: '52px', height: '52px', borderRadius: '12px',
+                    background: 'linear-gradient(135deg, #0f3460, #1a4a7a)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '26px',
+                  }}
+                >🏥</div>
+                <div>
+                  <div style={{ fontSize: '30px', fontWeight: '800', color: '#0f3460', lineHeight: 1 }}>
+                    {stats.totalHospitals}
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '600', marginTop: '4px' }}>
+                    Total Hospitals
+                  </div>
                 </div>
               </div>
-              <div className="stat-card">
-                <div className="stat-icon">✅</div>
-                <div className="stat-info">
-                  <div className="stat-value">{stats.activeHospitals}</div>
-                  <div className="stat-label">Active</div>
+
+              <div
+                style={{
+                  background: 'white', padding: '22px 24px', borderRadius: '16px',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+                  borderLeft: '5px solid #10b981',
+                  display: 'flex', alignItems: 'center', gap: '16px',
+                }}
+              >
+                <div
+                  style={{
+                    width: '52px', height: '52px', borderRadius: '12px',
+                    background: 'linear-gradient(135deg, #10b981, #059669)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '26px',
+                  }}
+                >✅</div>
+                <div>
+                  <div style={{ fontSize: '30px', fontWeight: '800', color: '#10b981', lineHeight: 1 }}>
+                    {stats.activeHospitals}
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '600', marginTop: '4px' }}>
+                    Active Hospitals
+                  </div>
                 </div>
               </div>
-              <div className="stat-card">
-                <div className="stat-icon">👥</div>
-                <div className="stat-info">
-                  <div className="stat-value">{stats.totalStaff}</div>
-                  <div className="stat-label">Total Staff</div>
+
+              <div
+                style={{
+                  background: 'white', padding: '22px 24px', borderRadius: '16px',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+                  borderLeft: '5px solid #3b82f6',
+                  display: 'flex', alignItems: 'center', gap: '16px',
+                }}
+              >
+                <div
+                  style={{
+                    width: '52px', height: '52px', borderRadius: '12px',
+                    background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '26px',
+                  }}
+                >👥</div>
+                <div>
+                  <div style={{ fontSize: '30px', fontWeight: '800', color: '#3b82f6', lineHeight: 1 }}>
+                    {stats.totalStaff}
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '600', marginTop: '4px' }}>
+                    Total Staff
+                  </div>
                 </div>
               </div>
-              <div className="stat-card">
-                <div className="stat-icon">👤</div>
-                <div className="stat-info">
-                  <div className="stat-value">{stats.totalPatients}</div>
-                  <div className="stat-label">Total Patients</div>
+
+              <div
+                style={{
+                  background: 'white', padding: '22px 24px', borderRadius: '16px',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+                  borderLeft: '5px solid #8b5cf6',
+                  display: 'flex', alignItems: 'center', gap: '16px',
+                }}
+              >
+                <div
+                  style={{
+                    width: '52px', height: '52px', borderRadius: '12px',
+                    background: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '26px',
+                  }}
+                >👤</div>
+                <div>
+                  <div style={{ fontSize: '30px', fontWeight: '800', color: '#8b5cf6', lineHeight: 1 }}>
+                    {stats.totalPatients}
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '600', marginTop: '4px' }}>
+                    Total Patients
+                  </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* ═══ ANALYTICS CHARTS ═══ */}
+          {stats && hospitals.length > 0 && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))',
+                gap: '20px',
+                marginBottom: '24px',
+              }}
+            >
+              {/* Plan distribution pie */}
+              <div
+                style={{
+                  background: 'white', borderRadius: '16px', padding: '24px',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+                }}
+              >
+                <div style={{ marginBottom: '16px' }}>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '700', color: '#0f3460' }}>
+                    📊 Plan Distribution
+                  </h3>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#6b7280' }}>
+                    Active hospitals by subscription plan
+                  </p>
+                </div>
+                {planDistribution.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '40px 20px', color: '#9ca3af' }}>
+                    No data yet
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <PieChart>
+                      <Pie
+                        data={planDistribution}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={90}
+                        innerRadius={50}
+                        paddingAngle={3}
+                        label={({ name, value }) => `${name}: ${value}`}
+                        labelLine={false}
+                        fontSize={12}
+                      >
+                        {planDistribution.map((entry, index) => (
+                          <Cell
+                            key={`cell-${index}`}
+                            fill={CHART_COLORS.plans[index % CHART_COLORS.plans.length]}
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: '8px', border: '1px solid #e5e7eb',
+                          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
+                        }}
+                      />
+                      <Legend
+                        verticalAlign="bottom"
+                        iconType="circle"
+                        wrapperStyle={{ fontSize: '12px' }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+
+              {/* Status distribution pie */}
+              <div
+                style={{
+                  background: 'white', borderRadius: '16px', padding: '24px',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+                }}
+              >
+                <div style={{ marginBottom: '16px' }}>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '700', color: '#0f3460' }}>
+                    🎯 Hospital Status
+                  </h3>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#6b7280' }}>
+                    Active · Trial · Suspended breakdown
+                  </p>
+                </div>
+                {statusDistribution.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '40px 20px', color: '#9ca3af' }}>
+                    No data yet
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <PieChart>
+                      <Pie
+                        data={statusDistribution}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={90}
+                        innerRadius={50}
+                        paddingAngle={3}
+                        label={({ name, value }) => `${name}: ${value}`}
+                        labelLine={false}
+                        fontSize={12}
+                      >
+                        {statusDistribution.map((entry, index) => (
+                          <Cell
+                            key={`cell-${index}`}
+                            fill={
+                              CHART_COLORS.status[entry.name] ||
+                              CHART_COLORS.plans[index % CHART_COLORS.plans.length]
+                            }
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: '8px', border: '1px solid #e5e7eb',
+                          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
+                        }}
+                      />
+                      <Legend
+                        verticalAlign="bottom"
+                        iconType="circle"
+                        wrapperStyle={{ fontSize: '12px' }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ═══ TOP HOSPITALS BAR ═══ */}
+          {stats && topHospitalsByStaff.length > 0 && (
+            <div
+              style={{
+                background: 'white', borderRadius: '16px', padding: '24px',
+                marginBottom: '24px',
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex', justifyContent: 'space-between',
+                  alignItems: 'center', flexWrap: 'wrap', gap: '8px',
+                  marginBottom: '16px',
+                }}
+              >
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '700', color: '#0f3460' }}>
+                    📈 Top Hospitals by Activity
+                  </h3>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#6b7280' }}>
+                    Staff and patient counts — top 8 hospitals
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: '12px', fontSize: '12px', color: '#374151' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{
+                      width: '12px', height: '12px', borderRadius: '3px',
+                      background: '#0f3460', display: 'inline-block',
+                    }} />
+                    Staff
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{
+                      width: '12px', height: '12px', borderRadius: '3px',
+                      background: '#10b981', display: 'inline-block',
+                    }} />
+                    Patients
+                  </span>
+                </div>
+              </div>
+              <ResponsiveContainer width="100%" height={340}>
+                <BarChart
+                  data={topHospitalsByStaff}
+                  margin={{ top: 10, right: 20, left: 10, bottom: 60 }}
+                  barCategoryGap="20%"
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 11, fill: '#6b7280' }}
+                    angle={-25}
+                    textAnchor="end"
+                    interval={0}
+                    height={80}
+                  />
+                  <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '8px', border: '1px solid #e5e7eb',
+                      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
+                    }}
+                  />
+                  <Bar dataKey="Staff" fill="#0f3460" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="Patients" fill="#10b981" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           )}
 
@@ -1161,6 +1543,7 @@ const buildResetPasswordMessage = (r) => {
             </div>
           )}
 
+          {/* ═══ HOSPITALS TABLE ═══ */}
           <div className="table-container">
             <table>
               <thead>
@@ -1277,32 +1660,32 @@ const buildResetPasswordMessage = (r) => {
                           )}
 
                           <button
-  onClick={() => handleShowCredentials(h)}
-  title="View admin username and login URL"
-  style={{
-    background: '#0f3460', color: 'white', border: 'none',
-    padding: '4px 10px', borderRadius: '6px',
-    fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  }}
->
-  🔑 Credentials
-</button>
+                            onClick={() => handleShowCredentials(h)}
+                            title="View admin username and login URL"
+                            style={{
+                              background: '#0f3460', color: 'white', border: 'none',
+                              padding: '4px 10px', borderRadius: '6px',
+                              fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            🔑 Credentials
+                          </button>
 
-{!isDeleted && (
-  <button
-    onClick={() => handleResetAdminPassword(h)}
-    title="Reset the hospital Admin's password (platform break-glass)"
-    style={{
-      background: '#dc2626', color: 'white', border: 'none',
-      padding: '4px 10px', borderRadius: '6px',
-      fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-      whiteSpace: 'nowrap',
-    }}
-  >
-    🔓 Reset Admin PW
-  </button>
-)}
+                          {!isDeleted && (
+                            <button
+                              onClick={() => handleResetAdminPassword(h)}
+                              title="Reset the hospital Admin's password (platform break-glass)"
+                              style={{
+                                background: '#dc2626', color: 'white', border: 'none',
+                                padding: '4px 10px', borderRadius: '6px',
+                                fontSize: '12px', fontWeight: 600, cursor: 'pointer',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              🔓 Reset Admin PW
+                            </button>
+                          )}
 
                           {!isDeleted && (
                             <button
@@ -1352,8 +1735,6 @@ const buildResetPasswordMessage = (r) => {
                             </button>
                           )}
 
-                          {/* Extend Trial — extends from existing end date when still in
-                              the future, otherwise from now. Accepts negatives to shorten. */}
                           {!isDeleted && h.plan === 'trial' && (
                             <button
                               onClick={async () => {
@@ -1641,271 +2022,271 @@ const buildResetPasswordMessage = (r) => {
       )}
 
       {/* ═══════════════════════════════════════════════════
-    RESET ADMIN PASSWORD MODAL
-    ═══════════════════════════════════════════════════ */}
-{resetPwFor && (
-  <div
-    className="modal-overlay"
-    onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
-  >
-    <div
-      className="modal-content"
-      onClick={(e) => e.stopPropagation()}
-      style={{ maxWidth: '560px' }}
-    >
-      <div className="modal-header">
-        <h3>🔓 Reset Admin Password — {resetPwFor.name}</h3>
-        <button
-          className="modal-close"
+          RESET ADMIN PASSWORD MODAL
+          ═══════════════════════════════════════════════════ */}
+      {resetPwFor && (
+        <div
+          className="modal-overlay"
           onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
         >
-          ×
-        </button>
-      </div>
-
-      <div className="modal-body">
-        {!resetPwResult ? (
-          <>
-            <div
-              style={{
-                background: '#fef3c7',
-                border: '1px solid #f59e0b',
-                borderRadius: '8px',
-                padding: '12px 16px',
-                marginBottom: '16px',
-                fontSize: '13px',
-                color: '#78350f',
-              }}
-            >
-              ⚠️ This immediately changes the hospital Admin's password.
-              Use this when the Admin has lost their credentials and no one
-              inside the hospital can log in to use Staff Management → Reset PW.
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '560px' }}
+          >
+            <div className="modal-header">
+              <h3>🔓 Reset Admin Password — {resetPwFor.name}</h3>
+              <button
+                className="modal-close"
+                onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
+              >
+                ×
+              </button>
             </div>
 
-            <div className="form-group">
-              <label>New password (optional)</label>
-              <input
-                type="text"
-                value={resetPwCustom}
-                onChange={(e) => setResetPwCustom(e.target.value)}
-                placeholder="Leave blank to auto-generate a strong temp password"
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid #d1d5db',
-                  fontSize: '14px',
-                }}
-              />
-              <small style={{ color: '#6b7280', display: 'block', marginTop: 6 }}>
-                If you type one, it must be at least 8 characters. If you
-                leave it blank, the server will generate a strong one and
-                show it on the next screen.
-              </small>
-            </div>
-          </>
-        ) : (
-          <>
-            <div
-              style={{
-                background: '#f0fdf4',
-                border: '1px solid #10b981',
-                borderRadius: '8px',
-                padding: '12px 16px',
-                marginBottom: '16px',
-                fontSize: '13px',
-                color: '#065f46',
-              }}
-            >
-              ✅ Password reset successfully. Copy the new password below
-              <strong> now</strong> — it will not be shown again.
-            </div>
-
-            <div style={{ display: 'grid', gap: '10px', marginBottom: '16px' }}>
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
-                  Admin
-                </label>
-                <div style={{ fontSize: '14px', fontWeight: 600, marginTop: 2 }}>
-                  {resetPwResult.admin.name} ({resetPwResult.admin.email})
-                </div>
-              </div>
-
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
-                  Username
-                </label>
-                <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                  <input
-                    readOnly
-                    value={resetPwResult.admin.username || resetPwResult.admin.employeeId || ''}
-                    onFocus={(e) => e.target.select()}
+            <div className="modal-body">
+              {!resetPwResult ? (
+                <>
+                  <div
                     style={{
-                      flex: 1,
-                      padding: '10px 12px',
+                      background: '#fef3c7',
+                      border: '1px solid #f59e0b',
                       borderRadius: '8px',
-                      border: '1px solid #d1d5db',
-                      fontSize: '14px',
-                      fontFamily: 'monospace',
-                      background: '#f9fafb',
-                      fontWeight: 600,
+                      padding: '12px 16px',
+                      marginBottom: '16px',
+                      fontSize: '13px',
+                      color: '#78350f',
                     }}
-                  />
+                  >
+                    ⚠️ This immediately changes the hospital Admin's password.
+                    Use this when the Admin has lost their credentials and no one
+                    inside the hospital can log in to use Staff Management → Reset PW.
+                  </div>
+
+                  <div className="form-group">
+                    <label>New password (optional)</label>
+                    <input
+                      type="text"
+                      value={resetPwCustom}
+                      onChange={(e) => setResetPwCustom(e.target.value)}
+                      placeholder="Leave blank to auto-generate a strong temp password"
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '14px',
+                      }}
+                    />
+                    <small style={{ color: '#6b7280', display: 'block', marginTop: 6 }}>
+                      If you type one, it must be at least 8 characters. If you
+                      leave it blank, the server will generate a strong one and
+                      show it on the next screen.
+                    </small>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      background: '#f0fdf4',
+                      border: '1px solid #10b981',
+                      borderRadius: '8px',
+                      padding: '12px 16px',
+                      marginBottom: '16px',
+                      fontSize: '13px',
+                      color: '#065f46',
+                    }}
+                  >
+                    ✅ Password reset successfully. Copy the new password below
+                    <strong> now</strong> — it will not be shown again.
+                  </div>
+
+                  <div style={{ display: 'grid', gap: '10px', marginBottom: '16px' }}>
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
+                        Admin
+                      </label>
+                      <div style={{ fontSize: '14px', fontWeight: 600, marginTop: 2 }}>
+                        {resetPwResult.admin.name} ({resetPwResult.admin.email})
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
+                        Username
+                      </label>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                        <input
+                          readOnly
+                          value={resetPwResult.admin.username || resetPwResult.admin.employeeId || ''}
+                          onFocus={(e) => e.target.select()}
+                          style={{
+                            flex: 1,
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '14px',
+                            fontFamily: 'monospace',
+                            background: '#f9fafb',
+                            fontWeight: 600,
+                          }}
+                        />
+                        <button
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(
+                                resetPwResult.admin.username || resetPwResult.admin.employeeId || ''
+                              );
+                              toast.success('Username copied');
+                            } catch {
+                              toast.error('Clipboard not available');
+                            }
+                          }}
+                          style={{
+                            padding: '10px 16px',
+                            borderRadius: '8px',
+                            border: 'none',
+                            background: '#0f3460',
+                            color: 'white',
+                            cursor: 'pointer',
+                            fontWeight: 600,
+                          }}
+                        >
+                          📋
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
+                        New Password
+                      </label>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                        <input
+                          readOnly
+                          value={resetPwResult.newPassword}
+                          onFocus={(e) => e.target.select()}
+                          style={{
+                            flex: 1,
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            border: '2px solid #10b981',
+                            fontSize: '16px',
+                            fontFamily: 'monospace',
+                            background: '#f0fdf4',
+                            fontWeight: 700,
+                            letterSpacing: '0.5px',
+                          }}
+                        />
+                        <button
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(resetPwResult.newPassword);
+                              toast.success('Password copied');
+                            } catch {
+                              toast.error('Clipboard not available');
+                            }
+                          }}
+                          style={{
+                            padding: '10px 16px',
+                            borderRadius: '8px',
+                            border: 'none',
+                            background: '#10b981',
+                            color: 'white',
+                            cursor: 'pointer',
+                            fontWeight: 600,
+                          }}
+                        >
+                          📋
+                        </button>
+                      </div>
+                      {resetPwResult.generated && (
+                        <small style={{ color: '#6b7280', display: 'block', marginTop: 6 }}>
+                          Auto-generated. Advise the admin to change it after logging in.
+                        </small>
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
+                        Login URL
+                      </label>
+                      <div style={{ fontSize: '12px', fontFamily: 'monospace', marginTop: 4, wordBreak: 'break-all', color: '#374151' }}>
+                        {resetPwResult.loginUrl}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="modal-footer" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              {!resetPwResult ? (
+                <>
                   <button
+                    className="btn btn-secondary"
+                    onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
+                    disabled={resetPwLoading}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="btn btn-primary"
+                    onClick={confirmResetAdminPassword}
+                    disabled={resetPwLoading}
+                    style={{
+                      background: resetPwLoading ? '#9ca3af' : '#dc2626',
+                      cursor: resetPwLoading ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {resetPwLoading ? '⏳ Resetting…' : '🔓 Confirm Reset'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    className="btn btn-primary"
                     onClick={async () => {
                       try {
                         await navigator.clipboard.writeText(
-                          resetPwResult.admin.username || resetPwResult.admin.employeeId || ''
+                          buildResetPasswordMessage(resetPwResult)
                         );
-                        toast.success('Username copied');
+                        toast.success('Message copied');
                       } catch {
                         toast.error('Clipboard not available');
                       }
                     }}
-                    style={{
-                      padding: '10px 16px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: '#0f3460',
-                      color: 'white',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
+                    style={{ background: '#10b981' }}
                   >
-                    📋
+                    📋 Copy as Message
                   </button>
-                </div>
-              </div>
 
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
-                  New Password
-                </label>
-                <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                  <input
-                    readOnly
-                    value={resetPwResult.newPassword}
-                    onFocus={(e) => e.target.select()}
-                    style={{
-                      flex: 1,
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: '2px solid #10b981',
-                      fontSize: '16px',
-                      fontFamily: 'monospace',
-                      background: '#f0fdf4',
-                      fontWeight: 700,
-                      letterSpacing: '0.5px',
-                    }}
-                  />
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      buildResetPasswordMessage(resetPwResult)
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-primary"
+                    style={{ background: '#25D366', textDecoration: 'none' }}
+                  >
+                    💬 Share via WhatsApp
+                  </a>
+
                   <button
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(resetPwResult.newPassword);
-                        toast.success('Password copied');
-                      } catch {
-                        toast.error('Clipboard not available');
-                      }
-                    }}
-                    style={{
-                      padding: '10px 16px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: '#10b981',
-                      color: 'white',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
+                    className="btn btn-primary"
+                    onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
+                    style={{ background: '#0f3460' }}
                   >
-                    📋
+                    Done
                   </button>
-                </div>
-                {resetPwResult.generated && (
-                  <small style={{ color: '#6b7280', display: 'block', marginTop: 6 }}>
-                    Auto-generated. Advise the admin to change it after logging in.
-                  </small>
-                )}
-              </div>
-
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>
-                  Login URL
-                </label>
-                <div style={{ fontSize: '12px', fontFamily: 'monospace', marginTop: 4, wordBreak: 'break-all', color: '#374151' }}>
-                  {resetPwResult.loginUrl}
-                </div>
-              </div>
+                </>
+              )}
             </div>
-          </>
-        )}
-      </div>
-
-           <div className="modal-footer" style={{ flexWrap: 'wrap', gap: '8px' }}>
-        {!resetPwResult ? (
-          <>
-            <button
-              className="btn btn-secondary"
-              onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
-              disabled={resetPwLoading}
-            >
-              Cancel
-            </button>
-            <button
-              className="btn btn-primary"
-              onClick={confirmResetAdminPassword}
-              disabled={resetPwLoading}
-              style={{
-                background: resetPwLoading ? '#9ca3af' : '#dc2626',
-                cursor: resetPwLoading ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {resetPwLoading ? '⏳ Resetting…' : '🔓 Confirm Reset'}
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              className="btn btn-primary"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(
-                    buildResetPasswordMessage(resetPwResult)
-                  );
-                  toast.success('Message copied');
-                } catch {
-                  toast.error('Clipboard not available');
-                }
-              }}
-              style={{ background: '#10b981' }}
-            >
-              📋 Copy as Message
-            </button>
-
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(
-                buildResetPasswordMessage(resetPwResult)
-              )}`}
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn-primary"
-              style={{ background: '#25D366', textDecoration: 'none' }}
-            >
-              💬 Share via WhatsApp
-            </a>
-
-            <button
-              className="btn btn-primary"
-              onClick={() => { setResetPwFor(null); setResetPwResult(null); }}
-              style={{ background: '#0f3460' }}
-            >
-              Done
-            </button>
-          </>
-        )}
-      </div>
-    </div>
-  </div>
-)}
+          </div>
+        </div>
+      )}
 
       {/* ═══════════════════════════════════════════════════
           EDIT MODAL
