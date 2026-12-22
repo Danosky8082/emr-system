@@ -873,7 +873,7 @@ const ManagePermissions = () => {
       </div>
 
       <div 
-        className="table-container" 
+        className="table-container permissions-table"
         style={{ 
           overflowX: 'auto', 
           overflowY: 'auto', 
